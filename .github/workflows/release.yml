@@ -51,9 +51,9 @@ jobs:
 
       # glyph comes from its own composite install (checksum + provenance
       # verified). The action pin and the binary version move together.
-      - uses: akira-toriyama/glyph/.github/actions/install@v8.0.0
+      - uses: akira-toriyama/glyph/.github/actions/install@v8.0.1
         with:
-          version: v8.0.0
+          version: v8.0.1
           token: ${{ github.token }}
 
       # One walk yields the version and the notes together (separate bump and
