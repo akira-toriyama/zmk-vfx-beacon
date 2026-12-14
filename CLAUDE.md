@@ -140,9 +140,9 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
   wrapper's bash (`/nix/store/…-bash-5.3p9/bin/bash`) in the 06:00 run and VS
   Code for a run from its terminal, both allowed, the app only the requesting
   process (the unified log, `subsystem == "com.apple.TCC"`, 2026-11-09).
-- Tasks: on canon's board for now (`furrow list -r canon`; epic e-exg9, the
-  module made general for other keyboards, 2026-11-09; before it e-3sm7; the
-  2026-09-29 refactor: epic e-vgt5).
+- Tasks: on canon's board for now (epic e-exg9, the module made general for
+  other keyboards, 2026-11-09; before it e-3sm7; the 2026-09-29 refactor:
+  epic e-vgt5).
 
 ## Build
 
@@ -617,8 +617,7 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
 - glyph: `<:code:>[(scope)]<sigil> <subject>`, English
   ([CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md),
   codes: `glyph emoji`); `glyph lint --range origin/main..HEAD` before pushing,
-  `glyph hook install` and the picture ban's hook (Privacy) once per clone. PR
-  bodies end with the `SetStatus-task:` line.
+  `glyph hook install` and the picture ban's hook (Privacy) once per clone.
 - Public repository on free Actions minutes: PR gates are deterministic checks
   only (`picture-ban` among them, Privacy); never add a workflow that calls a
   paid API.
