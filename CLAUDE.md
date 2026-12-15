@@ -627,6 +627,6 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
   71 % MIT, the new 100 %); which parts derive from where is README's Credits.
 - Fleet-managed, never edited here (fleet-sync in akira-toriyama/.github
   overwrites them from its `fleet/`):
-  `.github/workflows/{actionlint,commit-lint,repo-policy,taplo,task-status,version-preview,zizmor}.yml`,
+  `.github/workflows/{actionlint,commit-lint,repo-policy,taplo,task-lane,version-preview,zizmor}.yml`,
   `.github/zizmor.yml`, `.github/dependabot.yml`, `docs/commit-convention.md`.
   `glyph.toml` came from `glyph init --gemoji`: edit it, never regenerate it.
