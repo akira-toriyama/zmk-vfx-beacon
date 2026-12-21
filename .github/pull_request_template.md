@@ -9,4 +9,4 @@
 - [ ] Hardware claims here carry a date (a check is repeated only when its first result failed or was ambiguous)
 - [ ] README / CLAUDE.md updated where the change touches them
 
-SetStatus-task: https://github.com/akira-toriyama/projects/blob/main/.furrow/bodies/<id>.md <lane>
+SetLane-task: https://github.com/akira-toriyama/projects/blob/main/.furrow/bodies/<id>.md <lane>
