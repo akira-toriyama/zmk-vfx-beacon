@@ -1,0 +1,292 @@
+/*
+ * Copyright (c) 2026 akira-toriyama
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * Typed sequences given to src/key_state.c, and the payloads that come of
+ * them: the modifiers and the count of key presses, each time they change.
+ *
+ * It stands in for status_broadcaster.c with a clock of its own: the timer
+ * that confirms modifiers, and the tick, which refreshes the payload every
+ * BEACON_PAYLOAD_INTERVAL_MS or when asked. When both are due in the same
+ * millisecond the tick comes second, as its thread has the lower priority.
+ *
+ * Exit 0 when every sequence gives its payloads, 1 with both lists otherwise.
+ */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "key_state.h"
+#include "status_payload.h"
+
+#define LCTRL 0x01
+#define LSHIFT 0x02
+#define LALT 0x04
+#define LETTER 0 /* any keycode that is no modifier */
+
+struct payload {
+    int at;
+    uint8_t mods;
+    uint8_t presses;
+};
+
+static struct {
+    const char *name;
+    struct key_state keys;
+    struct key_state_mods mods; /* the tick's copy */
+    int64_t start;              /* the uptime at 0 ms */
+    int now;                    /* in ms, as every time here */
+    int confirm_at;             /* -1: not scheduled */
+    int tick_at;
+    uint8_t presses;
+    struct payload last;
+    struct payload shown[32]; /* every payload that differs from the last */
+    size_t count;
+} sim;
+static int sequences;
+static int failures;
+
+static int64_t uptime(int at) {
+    return sim.start + at;
+}
+
+static void follow_up(struct key_state_due due) {
+    if (due.refresh_ms >= 0) {
+        sim.mods = sim.keys.mods;
+        sim.tick_at = sim.now + (int)due.refresh_ms;
+    }
+    if (due.confirm_ms >= 0 && sim.confirm_at < 0) {
+        sim.confirm_at = sim.now + (int)due.confirm_ms;
+    }
+}
+
+static void tick(void) {
+    const struct payload p = {sim.now, key_state_modifiers(&sim.mods, (uint32_t)uptime(sim.now)),
+                              sim.presses};
+
+    if ((p.mods != sim.last.mods || p.presses != sim.last.presses) &&
+        sim.count < sizeof(sim.shown) / sizeof(sim.shown[0])) {
+        sim.shown[sim.count++] = p;
+    }
+    sim.last = p;
+    sim.tick_at = sim.now + BEACON_PAYLOAD_INTERVAL_MS;
+}
+
+/* Lets the time pass, up to the events of the millisecond `at`. */
+static void until(int at) {
+    while (sim.tick_at < at || (sim.confirm_at >= 0 && sim.confirm_at < at)) {
+        if (sim.confirm_at >= 0 && sim.confirm_at <= sim.tick_at) {
+            sim.now = sim.confirm_at;
+            sim.confirm_at = -1;
+            follow_up(key_state_confirm(&sim.keys, uptime(sim.now)));
+        } else {
+            sim.now = sim.tick_at;
+            tick();
+        }
+    }
+    sim.now = at;
+}
+
+/* A sequence starts at boot, unless sim.start is set after this. */
+static void begin(const char *name) {
+    memset(&sim, 0, sizeof(sim));
+    sim.name = name;
+    sim.confirm_at = -1;
+}
+
+/* A key press that ZMK raises at `at`, stamped `stamp`. */
+static void raise_press(int at, uint32_t position, int stamp) {
+    until(at);
+    if (key_state_press(&sim.keys, position, uptime(stamp))) {
+        sim.presses++;
+        sim.tick_at = at;
+    }
+}
+
+static void press(int at, uint32_t position) {
+    raise_press(at, position, at);
+}
+
+/* A keycode that ZMK raises at `at`, stamped `stamp`. */
+static void raise_keycode(int at, uint8_t mods, bool pressed, int stamp) {
+    until(at);
+    follow_up(key_state_keycode(&sim.keys, mods, pressed, uptime(stamp), uptime(at)));
+}
+
+static void down(int at, uint8_t mods) {
+    raise_keycode(at, mods, true, at);
+}
+
+static void up(int at, uint8_t mods) {
+    raise_keycode(at, mods, false, at);
+}
+
+static void print_payloads(const char *what, const struct payload *p, size_t n) {
+    printf("  %s:", what);
+    for (size_t i = 0; i < n; i++) {
+        printf(" [%d ms: modifiers %02x, %u presses]", p[i].at, p[i].mods, p[i].presses);
+    }
+    printf("\n");
+}
+
+/* Ends the sequence, a second after its last event. */
+static void check(const struct payload *want, size_t n) {
+    bool same;
+
+    until(sim.now + 1000);
+    same = sim.count == n;
+    for (size_t i = 0; same && i < n; i++) {
+        same = sim.shown[i].at == want[i].at && sim.shown[i].mods == want[i].mods &&
+               sim.shown[i].presses == want[i].presses;
+    }
+    sequences++;
+    if (!same) {
+        failures++;
+        printf("FAIL %s\n", sim.name);
+        print_payloads("want", want, n);
+        print_payloads("got", sim.shown, sim.count);
+    }
+}
+
+#define SHOWS(...)                                                                                 \
+    do {                                                                                           \
+        static const struct payload want[] = {__VA_ARGS__};                                        \
+        check(want, sizeof(want) / sizeof(want[0]));                                               \
+    } while (0)
+
+static void presses(void) {
+    begin("two keys of a combo that did not come: the second is raised again");
+    press(1000, 10);
+    press(1010, 11);
+    raise_press(1050, 11, 1010);
+    SHOWS({1000, 0, 1}, {1010, 0, 2});
+
+    begin("eight presses, all raised again");
+    for (int i = 0; i < 8; i++) {
+        press(1000 + i, 10 + (uint32_t)i);
+    }
+    for (int i = 0; i < 8; i++) {
+        raise_press(1050, 10 + (uint32_t)i, 1000 + i);
+    }
+    SHOWS({1000, 0, 1}, {1001, 0, 2}, {1002, 0, 3}, {1003, 0, 4}, {1004, 0, 5}, {1005, 0, 6},
+          {1006, 0, 7}, {1007, 0, 8});
+
+    begin("one key pressed twice, and two keys in the same millisecond");
+    press(1000, 10);
+    press(1080, 10);
+    press(1500, 11);
+    press(1500, 12);
+    SHOWS({1000, 0, 1}, {1080, 0, 2}, {1500, 0, 4});
+}
+
+static void modifiers(void) {
+    begin("tap: a mod-tap with hold-while-undecided, released within the term");
+    press(1000, 10);
+    down(1000, LCTRL);
+    up(1199, LCTRL);
+    down(1199, LETTER);
+    up(1199, LETTER);
+    SHOWS({1000, 0, 1});
+
+    begin("hold: a modifier held alone");
+    press(1000, 10);
+    down(1000, LCTRL);
+    up(2000, LCTRL);
+    SHOWS({1000, 0, 1}, {1200, LCTRL, 1}, {2000, 0, 1});
+
+    begin("hold: a letter typed meanwhile confirms the modifier, one typed later changes nothing");
+    press(1000, 10);
+    down(1000, LCTRL);
+    press(1050, 11);
+    down(1050, LETTER);
+    up(1100, LETTER);
+    press(1900, 11);
+    down(1900, LETTER);
+    up(1950, LCTRL);
+    up(1960, LETTER);
+    SHOWS({1000, 0, 1}, {1050, LCTRL, 2}, {1900, LCTRL, 3}, {1950, 0, 3});
+
+    begin("hold: a letter released meanwhile confirms nothing");
+    press(1000, 10);
+    down(1000, LETTER);
+    press(1040, 11);
+    down(1040, LSHIFT);
+    up(1060, LETTER);
+    up(1100, LSHIFT);
+    SHOWS({1000, 0, 1}, {1040, 0, 2});
+
+    begin("latch: a short Shift+letter");
+    press(1000, 10);
+    down(1000, LSHIFT);
+    press(1030, 11);
+    down(1030, LETTER);
+    up(1060, LETTER);
+    up(1070, LSHIFT);
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1280, 0, 2});
+
+    begin("latch: a short Shift+letter, and the next letter at once");
+    press(1000, 10);
+    down(1000, LSHIFT);
+    press(1030, 11);
+    down(1030, LETTER);
+    up(1060, LETTER);
+    up(1070, LSHIFT);
+    press(1080, 12);
+    down(1080, LETTER);
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1080, LSHIFT, 3}, {1280, 0, 3});
+
+    begin("latch: the same while the low 32 bits of the uptime wrap");
+    sim.start = (INT64_C(1) << 32) - 1100;
+    press(1000, 10);
+    down(1000, LSHIFT);
+    press(1030, 11);
+    down(1030, LETTER);
+    up(1070, LSHIFT);
+    press(1080, 12);
+    down(1080, LETTER);
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1080, LSHIFT, 3}, {1280, 0, 3});
+
+    begin("hold-tap: decided by its timer, its modifier comes late with the stamp of the press");
+    press(1000, 10);
+    raise_keycode(1200, LCTRL, true, 1000);
+    up(2000, LCTRL);
+    SHOWS({1000, 0, 1}, {1400, LCTRL, 1}, {2000, 0, 1});
+
+    begin("hold-tap: decided by a letter, whose keycode comes after the modifier");
+    press(1000, 10);
+    press(1050, 11);
+    raise_keycode(1100, LCTRL, true, 1000);
+    raise_keycode(1100, LETTER, true, 1050);
+    up(1100, LETTER);
+    up(1600, LCTRL);
+    SHOWS({1000, 0, 1}, {1050, 0, 2}, {1100, LCTRL, 2}, {1600, 0, 2});
+
+    begin("two modifiers, each after its own term");
+    down(1000, LCTRL);
+    down(1150, LALT);
+    up(1700, LCTRL);
+    up(1800, LALT);
+    SHOWS({1200, LCTRL, 0}, {1350, LCTRL | LALT, 0}, {1700, LALT, 0}, {1800, 0, 0});
+
+    begin("two modifiers held, pressed while the timer of a tapped one runs");
+    down(1000, LSHIFT);
+    down(1060, LCTRL);
+    up(1080, LSHIFT);
+    down(1120, LALT);
+    up(1700, LCTRL);
+    up(1800, LALT);
+    SHOWS({1260, LCTRL, 0}, {1320, LCTRL | LALT, 0}, {1700, LALT, 0}, {1800, 0, 0});
+
+    begin("one keycode of two modifiers");
+    down(1000, LCTRL | LSHIFT);
+    up(2000, LCTRL | LSHIFT);
+    SHOWS({1200, LCTRL | LSHIFT, 0}, {2000, 0, 0});
+}
+
+int main(void) {
+    presses();
+    modifiers();
+    printf("%d sequences, %d with other payloads than expected\n", sequences, failures);
+    return failures > 0;
+}
