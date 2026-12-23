@@ -1,22 +1,32 @@
 """A GIF as the distinct pictures it shows and the order it shows them in.
 
 A picture is the whole composited canvas as a browser shows it for one frame:
-one byte a pixel, 0 for transparent, 1..n for palette[0..n-1]. Every pass of
-the animation starts from a transparent canvas, so the pictures and their
-order describe the playback completely (sprite_pack.py stores them).
+one byte a pixel, 0 for transparent, 1..n for palette[0..n-1], and every colour
+of the palette shows in a picture. Every pass of the animation starts from a
+transparent canvas, so the pictures and their order describe the playback
+completely (sprite_pack.py stores them).
 
 Standard library only, Python 3.9 (macOS's /usr/bin/python3 and the ZMK build
 image both run it). The composition follows what browsers and Pillow do, and
-was checked against Pillow frame by frame on 1,298 GIFs (2026-10-06):
+was checked against Pillow 12.3 frame by frame on 1,298 GIFs:
 
 - A graphic control extension serves the one image after it; an image without
   one has no transparency, delay 0 and disposal 0.
 - Disposal 2 clears the frame's rectangle to transparent, 3 restores the
   canvas from before the frame; 0 and 1 leave it.
 - The logical screen's background colour is never painted.
-- A frame's rectangle is clipped to the canvas; a short pixel stream is padded
-  with the transparent index (or 0) and a long one cut.
-- A file that ends early plays what was complete; one with no frame is an error.
+- The canvas is the logical screen, and a frame's rectangle is clipped to it
+  before its colours are numbered, so a pixel outside adds none. (WebKit clips
+  too; Pillow, and Chromium and Firefox for the first frame, can grow the
+  canvas instead.)
+- A short pixel stream is padded with the transparent index (or 0) and a long
+  one cut.
+- A file that ends early plays what was complete. A byte that starts no block
+  where a block should start ends the file there, as in Chromium, Firefox and
+  WebKit (Pillow skips it and reads on). A file with no frame is an error.
+- A frame whose LZW data does not decode is an error, and so is a minimum code
+  size outside 1..8: a pixel is one byte. (Browsers play on past such data, and
+  do not agree on such a size.)
 - A colour index past the active colour table is black.
 """
 
@@ -30,7 +40,7 @@ _INTERLACE_PASSES = ((0, 8), (4, 8), (2, 4), (1, 2))
 
 
 def _lzw_decode(min_size, data, npix):
-    if not 1 <= min_size <= 11:
+    if not 1 <= min_size <= 8:
         raise GifError("LZW minimum code size %d" % min_size)
     clear = 1 << min_size
     eoi = clear + 1
@@ -124,7 +134,7 @@ def read_frames(b):
                                body[3] if body[0] & 1 else None)
                 continue
             if kind != 0x2C:
-                raise GifError("unknown block 0x%02x at %d" % (kind, pos))
+                break
             x = b[pos + 1] | b[pos + 2] << 8
             y = b[pos + 3] | b[pos + 4] << 8
             w = b[pos + 5] | b[pos + 6] << 8
@@ -179,20 +189,6 @@ def animation(b):
         elif len(px) > w * h:
             px = px[:w * h]
 
-        palette = fr["palette"]
-        to_value = bytearray(256)
-        for i in sorted(set(px)):
-            if i == fr["transparent"]:
-                continue
-            rgb = tuple(palette[3 * i:3 * i + 3])
-            if len(rgb) < 3:
-                rgb = (0, 0, 0)
-            value = colours.setdefault(rgb, len(colours) + 1)
-            if value > 255:
-                raise GifError("more than 255 colours")
-            to_value[i] = value
-        px = px.translate(bytes(to_value))
-
         if fr["interlaced"]:
             rows = [None] * h
             i = 0
@@ -202,13 +198,25 @@ def animation(b):
                     i += 1
         else:
             rows = [px[r * w:(r + 1) * w] for r in range(h)]
+        cw = max(0, min(w, width - x))
+        rows = [row[:cw] for row in rows[:max(0, height - y)]] if cw else []
+
+        palette = fr["palette"]
+        to_value = bytearray(256)
+        for i in sorted(set(b"".join(rows))):
+            if i == fr["transparent"]:
+                continue
+            rgb = tuple(palette[3 * i:3 * i + 3])
+            if len(rgb) < 3:
+                rgb = (0, 0, 0)
+            value = colours.setdefault(rgb, len(colours) + 1)
+            if value > 255:
+                raise GifError("more than 255 colours")
+            to_value[i] = value
 
         before = bytes(canvas) if fr["disposal"] == 3 else None
-        cw = min(w, width - x)
-        for r in range(min(h, height - y)):
-            if cw <= 0:
-                break
-            row = rows[r][:cw]
+        for r, row in enumerate(rows):
+            row = row.translate(to_value)
             off = (y + r) * width + x
             if 0 in row:
                 keep = int.from_bytes(row.translate(_OPAQUE), "big")
@@ -221,9 +229,7 @@ def animation(b):
         order.append((pictures.setdefault(shown, len(pictures)), fr["delay"]))
 
         if fr["disposal"] == 2:
-            for r in range(min(h, height - y)):
-                if cw <= 0:
-                    break
+            for r in range(len(rows)):
                 off = (y + r) * width + x
                 canvas[off:off + cw] = bytes(cw)
         elif fr["disposal"] == 3:
