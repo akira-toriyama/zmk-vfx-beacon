@@ -39,9 +39,8 @@ final class Sender: NSObject {
     private var steps: [Transfer.Step] = []
     private var sending = false
     private var finished = false
-    /// BEGIN is on its way or answered: from there on the device too takes a
-    /// disconnect for a transfer cut short (Report.Result.disconnected).
-    private var begun = false
+    /// How far the run is, for the message of a disconnect.
+    private var phase = "before the report was read"
     private var onWrite: (() -> Void)?
     private var onReport: ((Report) -> Void)?
     private var started = Date()
@@ -111,6 +110,7 @@ final class Sender: NSObject {
                 self.leave(code: 0)
                 return
             }
+            self.phase = "before the transfer"
             Log.line("report at connect: \(r.line)")
             guard r.isIdle else {
                 Exit.failure("the device is in a transfer")
@@ -135,7 +135,7 @@ final class Sender: NSObject {
     }
 
     private func begin() {
-        begun = true
+        phase = "during the transfer"
         arm(seconds: Self.transferSeconds, "the transfer did not finish")
         beginAt = Date()
         write(Transfer.begin(length: payload!.count)) {
@@ -169,6 +169,7 @@ final class Sender: NSObject {
         }
         sending = false
         write(Transfer.end) {
+            self.phase = "after the transfer, before its report was read"
             self.read { r in
                 let seconds = self.elapsed(self.beginAt)
                 Log.line("end answered: \(payload.count) bytes in \(seconds) s from begin; report: \(r.line)")
@@ -229,7 +230,6 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
         if finished {
             exit(exitCode)
         }
-        let phase = begun ? "during the transfer" : payload == nil ? "before the report was read" : "before the transfer"
         Exit.failure("disconnected \(phase): \(error.map { "\($0)" } ?? "no error")")
     }
 
