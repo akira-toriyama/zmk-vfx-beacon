@@ -31,7 +31,8 @@ config BEACON_SCREEN
         for its halves, and Zephyr runs one scan at a time, so the halves or
         the screen would hear nothing. The build stops with CONFIG_ZMK_BLE=y.
       - CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y, a thread of the screen's
-        own. The shield gives it a 16 KiB stack
+        own: the build stops on the system work queue, which ZMK uses
+        otherwise. The shield gives the thread a 16 KiB stack
         (CONFIG_ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE); ZMK's default of
         3 KiB is untried with this screen.
       - CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE=n, ZMK's default on any panel but an
@@ -154,7 +155,8 @@ config BEACON_SPRITE_GIF
       release build; with BEACON_SPRITE_RECEIVE the screen then shows the
       pack received last, or no sprite until one arrives. A sprite needs
       LVGL's 16-bit colour (LV_COLOR_DEPTH_16) and LVGL's own memory pool
-      (LV_Z_MEM_POOL_SYS_HEAP), both Zephyr's defaults.
+      (LV_Z_MEM_POOL_SYS_HEAP), both Zephyr's defaults: the build stops
+      without either.
 
       The build fails when the box that the GIF's pictures ink together, its
       transparent margin cut off, does not fit that space at 1x

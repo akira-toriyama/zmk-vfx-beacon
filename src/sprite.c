@@ -49,8 +49,11 @@
  *   and writes RGB565 into the layer's buffer for the clip area. It relies on
  *   the screen's fill having landed there, which takes three conditions: no
  *   LVGL OS (asserted), the sprite is the screen's first child, and the screen
- *   renders through no layer. A pixel's value indexes lut (RGB565, built from
- *   the palette); 0 is skipped and shows the screen's black.
+ *   renders through no layer. The layer's format follows the panel's pixel
+ *   format (Zephyr's lvgl_display.c), which the build cannot check: it asserts
+ *   LV_COLOR_DEPTH_16, and blit() draws nothing into a layer that is not
+ *   RGB565. A pixel's value indexes lut (RGB565, built from the palette); 0 is
+ *   skipped and shows the screen's black.
  * - Frozen (beacon_sprite_freeze(), the receiver about to erase the room):
  *   the canvas stays as it is and nothing is decoded until the next
  *   beacon_sprite_show().
@@ -87,7 +90,13 @@
 LOG_MODULE_REGISTER(beacon_sprite, LOG_LEVEL_INF);
 
 BUILD_ASSERT(LV_USE_OS == LV_OS_NONE,
-             "blit() writes into the layer buffer directly; with an OS the screen's fill could land later");
+             "blit() writes into the layer buffer directly; with an OS the fill of the screen could "
+             "land later (sprite.c)");
+BUILD_ASSERT(IS_ENABLED(CONFIG_LV_COLOR_DEPTH_16),
+             "the sprite is drawn as RGB565 only: set CONFIG_LV_COLOR_DEPTH_16=y (sprite.c)");
+BUILD_ASSERT(IS_ENABLED(CONFIG_LV_Z_MEM_POOL_SYS_HEAP),
+             "the sprite player checks its canvas against the size of the LVGL pool: set "
+             "CONFIG_LV_Z_MEM_POOL_SYS_HEAP=y (sprite.c)");
 
 #define TICK_MS 10
 #define LOG_PERIOD_MS 60000

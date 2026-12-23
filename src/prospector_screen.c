@@ -45,8 +45,16 @@ LOG_MODULE_REGISTER(beacon_screen, LOG_LEVEL_INF);
  * the option would blank the display CONFIG_ZMK_IDLE_TIMEOUT after boot and
  * stop the display tick, and every lv_timer with it, for good. */
 BUILD_ASSERT(!IS_ENABLED(CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE),
-             "CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE blanks a device without keys for good; "
-             "CONFIG_BEACON_SCREEN_OFF_AFTER_S turns this screen off (prospector_screen.c)");
+             "CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE blanks a device without keys for good: set it to n "
+             "(prospector_screen.c)");
+
+/* The screen has run only on the shield's 16 KiB stack. On the system work
+ * queue, ZMK's default, LVGL's render and the sprite's inflate would have that
+ * queue's 3 KiB, which is untried. */
+BUILD_ASSERT(IS_ENABLED(CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED),
+             "the status screen is untried on the stack of the system work queue: set "
+             "CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y and "
+             "CONFIG_ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE=16384 (prospector_screen.c)");
 
 /* A payload older than this greys the HP bar. The broadcaster sends one every
  * BEACON_PAYLOAD_INTERVAL_MS, so lost ones never come near it; a minute also
