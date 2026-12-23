@@ -237,6 +237,8 @@ def write_cases():
     same(REFUSE, "an animation past the end", poke(one, 32, "I", len(one)))
     same(REFUSE, "an animation whose header the end cuts", poke(one, 32, "I", len(one) - 12))
     same(REFUSE, "an animation whose tables the end cuts", seal(one[:at.base + 16]))
+    # Its tables are shorter than the file: a reader that forgets the offset reads past the end.
+    same(REFUSE, "an animation far into the file whose tables the end cuts", seal(assemble([anim], 512)[:528]))
     # A picture without a pixel, and no byte in its stream.
     dot_at = Fields(dot).base
     same(REFUSE, "a width of 0", with_last_picture(
