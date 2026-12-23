@@ -29,7 +29,7 @@ config BEACON_SCREEN
       - CONFIG_ZMK_BLE=n, CONFIG_BT=y. The observer enables Bluetooth, on a
         device that is a display and never a keyboard: a split central scans
         for its halves, and Zephyr runs one scan at a time, so the halves or
-        the screen would hear nothing.
+        the screen would hear nothing. The build stops with CONFIG_ZMK_BLE=y.
       - CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y, a thread of the screen's
         own. The shield gives it a 16 KiB stack
         (CONFIG_ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE); ZMK's default of

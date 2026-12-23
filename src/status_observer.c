@@ -47,6 +47,13 @@
 
 LOG_MODULE_REGISTER(beacon_observer, LOG_LEVEL_INF);
 
+/* Zephyr runs one scan at a time (bt_le_scan_start()), and a split central scans
+ * for its halves: whichever of the two starts second gets -EALREADY and hears
+ * nothing. CONFIG_ZMK_SPLIT_BLE depends on CONFIG_ZMK_BLE. An assert, not a
+ * Kconfig dependency: that would only warn, and link ZMK's blank status screen. */
+BUILD_ASSERT(!IS_ENABLED(CONFIG_ZMK_BLE),
+             "CONFIG_BEACON_SCREEN needs CONFIG_ZMK_BLE=n: it is for a display, not a keyboard");
+
 #define SCAN_RETRY_MS 1000
 #define LOG_PERIOD_MS 60000
 /* Payloads further apart than this have a gap between them, not a lost one or
@@ -209,7 +216,7 @@ void beacon_observer_scan_pause(bool pause) {
 
 static int status_observer_init(void) {
     /* Synchronous: without BT_SETTINGS the stack is ready on return.
-     * -EALREADY: a consumer config brought another caller back; scan anyway. */
+     * -EALREADY: another module enabled Bluetooth first; scan anyway. */
     int err = bt_enable(NULL);
     if (err < 0 && err != -EALREADY) {
         LOG_ERR("bt_enable failed: %d", err);
