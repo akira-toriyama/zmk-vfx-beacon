@@ -15,7 +15,7 @@ if SHIELD_PROSPECTOR
 # into the symbol's dependencies, so SHIELD_PROSPECTOR alone would meet them and
 # the symbol would stay set with its own dependencies unmet (Zephyr's Kconfig
 # docs, "Multiple symbol definitions"). A choice stays a choice: configdefault
-# takes none, and a second entry of a choice adds no dependency.
+# takes none, and a second entry, without a prompt, cannot turn a choice on.
 
 choice ST7789V_PIXEL_FORMAT
     default ST7789V_RGB565

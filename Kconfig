@@ -26,7 +26,7 @@ config BEACON_SCREEN
       display has run it.
 
       Another display device sets, in its own conf:
-      - CONFIG_ZMK_BLE=n. The observer brings Bluetooth up itself, on a
+      - CONFIG_ZMK_BLE=n, CONFIG_BT=y. The observer enables Bluetooth, on a
         device that is a display and never a keyboard: a split central scans
         for its halves, and Zephyr runs one scan at a time, so the halves or
         the screen would hear nothing.
@@ -223,8 +223,8 @@ config BEACON_SPRITE_RECEIVE
 
       On any display the option raises the defaults of the link, each of
       which a conf overrides: 251 byte ACL buffers and data length, a 247
-      byte L2CAP MTU and ten controller RX buffers, which move about 75 kB/s
-      where Zephyr's own values move about 4; a 2048 byte BT RX stack; and
+      byte L2CAP MTU and ten controller RX buffers (a transfer moves 24 kB/s,
+      about 4 with Zephyr's own values); a 2048 byte BT RX stack; and
       the connection parameters the device asks the central for a second
       after it connects: a 15 ms interval, no latency, a 4 s supervision
       timeout.
@@ -342,7 +342,7 @@ config BEACON_STATUS_BROADCAST
 
       It raises the default of BT_EXT_ADV_MAX_ADV_SET to 2: with BT_EXT_ADV
       the host takes ZMK's own advertising from the same pool of sets, and the
-      build stops on a pool below 2, which only a conf can set. A config with
+      build stops on a pool below 2, a conf's 1 for example. A config with
       another advertising set of its own sets the total. BT_EXT_ADV costs
       about 34 KB of flash and 11 KB of RAM on nRF52840 and switches the host
       to the extended HCI commands. With it a split central's scan for its
