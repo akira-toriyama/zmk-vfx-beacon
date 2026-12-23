@@ -1,11 +1,11 @@
 # Copyright (c) 2026 akira-toriyama
 # SPDX-License-Identifier: MIT
 #
-# Zephyr does not read a shield's own CMakeLists.txt, so the status screen's
-# sources are added from the module root, guarded by BEACON_SCREEN (the
-# prospector shield turns it on), on which every BEACON_ option in the block
-# depends. The backlight is the devicetree's pwm-leds node, which LED_PWM
-# needs.
+# The status screen is BEACON_SCREEN's, which another display device than the
+# prospector shield can turn on too, so its sources are added here: Zephyr reads
+# a shield's own CMakeLists.txt only in a build of that shield. Every BEACON_
+# symbol in the block is off without BEACON_SCREEN. The backlight is the
+# devicetree's pwm-leds node, which LED_PWM needs.
 
 if(CONFIG_BEACON_SCREEN)
   target_sources_ifdef(CONFIG_LED_PWM app PRIVATE src/backlight.c)
@@ -27,13 +27,13 @@ target_sources_ifdef(CONFIG_BEACON_STATUS_BROADCAST app PRIVATE src/status_broad
 # personal and stays out of git). The converter prints the animation's size,
 # from which the LVGL pool check computes what the player keeps for the whole
 # run: a packed canvas and the decoded picture 0 (stride x height bytes each);
-# the reserve is for the screen's widgets and the draw tasks (the pool peaked
-# 4.9 KB above the sprite's block, hardware 2026-09-27 and 2026-10-06). The
-# canvas size goes to the sources as BEACON_SPRITE_GIF_W/_H, and
-# prospector_screen.c asserts that it fits the sprite box it lays out. The
-# name goes into the pack too, as the converter checks it (15 bytes of UTF-8
-# in one of the HP bar's two alphabets; its message names no character of
-# it); no message here echoes the path or the name. A build without a GIF
+# the reserve is for the screen's widgets and the draw tasks (on hardware the
+# pool peaked 4.9 KB above the sprite's block). The canvas size goes to the
+# sources as BEACON_SPRITE_GIF_W/_H, and prospector_screen.c asserts that it
+# fits the sprite box it lays out. The name goes into the pack too, as the
+# converter checks it (15 bytes of UTF-8 in one of the HP bar's two alphabets;
+# its message names no character of it, and says which of the two inputs is
+# wrong); no message here echoes the path or the name. A build without a GIF
 # (CI, the release) has no embedded pack: with CONFIG_BEACON_SPRITE_RECEIVE
 # the player then waits for a received one, whose size is checked at run time
 # (src/sprite.c).
@@ -56,7 +56,7 @@ if(CONFIG_BEACON_SPRITE_EMBEDDED)
                           -o "${sprite_bin}" "${sprite_gif}"
                   RESULT_VARIABLE sprite_rc OUTPUT_VARIABLE sprite_out ERROR_VARIABLE sprite_err)
   if(NOT sprite_rc EQUAL 0)
-    message(FATAL_ERROR "CONFIG_BEACON_SPRITE_GIF: the GIF does not convert to a sprite pack: ${sprite_err}")
+    message(FATAL_ERROR "CONFIG_BEACON_SPRITE_GIF and CONFIG_BEACON_SPRITE_NAME do not convert to a sprite pack: ${sprite_err}")
   endif()
   string(REGEX MATCH
          "animation 0: ([0-9]+)x([0-9]+) bpp ([0-9]+) colours ([0-9]+) pictures ([0-9]+) frames ([0-9]+) bytes ([0-9]+)"
