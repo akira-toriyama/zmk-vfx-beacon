@@ -191,6 +191,8 @@ def open_port(path):
         attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL  # cflag
         attrs[3] = 0  # lflag
         attrs[4] = attrs[5] = IDLE_BAUD
+        # select() waits for VMIN bytes, and the port may still have an earlier program's count.
+        attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
         termios.tcsetattr(fd, termios.TCSANOW, attrs)
         try:
             fcntl.ioctl(fd, termios.TIOCMBIS, struct.pack("I", termios.TIOCM_DTR | termios.TIOCM_RTS))

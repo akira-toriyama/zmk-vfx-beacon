@@ -83,6 +83,9 @@ class FakeDongle:
     def __init__(self, dump, older=b""):
         self.master, self.slave = os.openpty()
         tty.setraw(self.slave)
+        attrs = termios.tcgetattr(self.slave)
+        attrs[6][termios.VMIN] = 255  # left on the port by an earlier program
+        termios.tcsetattr(self.slave, termios.TCSANOW, attrs)
         os.set_blocking(self.master, False)
         self.path = os.ttyname(self.slave)
         self.dump = dump
