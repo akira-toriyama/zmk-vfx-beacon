@@ -21,6 +21,11 @@
 # signed ad hoc, and macOS asks for the app again after every build.
 # `security find-identity -p codesigning` lists trusted identities only, so a
 # self-signed one is looked up with find-certificate.
+#
+# The app's Info.plist gets the checkout's commit, which `--version` prints,
+# with `-dirty` when a tracked file differs from it. A tree that git does not
+# track, such as an unpacked `git archive`, gives none, and `--version` prints
+# `unpackaged`.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -28,12 +33,23 @@ app=SpriteSender.app
 contents="$app/Contents"
 identity="${SIGN_IDENTITY:-sprite-sender}"
 
+# Asked of this file, not of the directory: a tree unpacked inside some other
+# checkout must not get that checkout's commit. The tags are left out because
+# a release's number is the module's, not the sender's.
+commit=""
+if git ls-files --error-unmatch package.sh >/dev/null 2>&1; then
+  commit="$(git describe --always --dirty --abbrev=12 --exclude '*')"
+fi
+
 swift build -c release >&2
 
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 cp .build/release/sprite-sender "$contents/MacOS/sprite-sender"
 cp Info.plist "$contents/Info.plist"
+if [ -n "$commit" ]; then
+  plutil -insert SpriteSenderCommit -string "$commit" "$contents/Info.plist"
+fi
 cp ../sprite_pack.py ../gifpics.py ../sprite_colours.py ../name_dictionary.py "$contents/Resources/"
 
 if security find-certificate -c "$identity" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1; then
