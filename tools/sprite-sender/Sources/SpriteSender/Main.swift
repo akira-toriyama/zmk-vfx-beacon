@@ -21,10 +21,12 @@ import SpriteSenderCore
 ///       RRGGBB each, the one to light the keys with first
 ///       (tools/sprite_colours.py says how they are picked).
 ///       zmk-vfx-lantern's tools/lantern_port.py palette takes the line as
-///       slots 0.. (and canon's dongle.py palette, its t-0967). Nothing is
-///       sent.
+///       slots 0.. Nothing is sent.
 ///
-/// Exit codes: Exit.swift. Nothing it prints names a GIF or the sprite.
+/// Exit codes: Exit.swift. Nothing it prints names a GIF or the sprite, but
+/// some of it can point to the GIF: the log's lines (Log.swift) and the
+/// colours line, which sprite_colours.py gives anyone who runs it over the
+/// same public collection. So none of it goes anywhere public.
 @main
 enum Main {
     static let version = "0.1.0"
@@ -135,11 +137,12 @@ enum Main {
         guard let chosen = Rotation.next(after: last, in: candidates) else {
             Exit.failure(config.range == nil ? "the front directory has no <number>.gif" : "the front directory has no <number>.gif in the range")
         }
-        // The count only: the chosen GIF's number names the subject
-        // (Log.swift). Nor the range's bounds or a missing state: without a
-        // state the pick is the range's first GIF, and a range of one number
-        // is the number.
-        Log.line("rotation: \(candidates.count) GIFs\(config.range == nil ? "" : " (a range)")")
+        // Neither the chosen GIF's number, which names the subject
+        // (Log.swift), nor what gives it: the range's bounds or a missing
+        // state (without a state the pick is the range's first GIF, and a
+        // range of one number is the number), nor the count, which for an open
+        // range over a public collection gives the range's first number.
+        Log.line(config.range == nil ? "rotation: every GIF" : "rotation: a range")
 
         let choice = spriteName(config, of: chosen)
         Log.line("name: \(choice.source)")
