@@ -1,36 +1,38 @@
 # Copyright (c) 2026 akira-toriyama
 # SPDX-License-Identifier: MIT
 #
-# Display defaults for the Prospector hardware (Waveshare 1.69" 240x280 ST7789V
-# over SPI3, RGB565, landscape). Values follow t-ogura/prospector-zmk-module
-# v2.2.3 boards/shields/prospector_scanner/Kconfig.defconfig, which the same
-# panel runs on. What the shield conf sets (the display switch, the status
-# screen choice, the draw buffers) is not repeated here.
+# Display defaults for the Prospector hardware (Waveshare 1.69" 240x280
+# ST7789V2 over SPI3, RGB565, landscape). Values follow
+# t-ogura/prospector-zmk-module v2.2.3
+# boards/shields/prospector_scanner/Kconfig.defconfig, which the same panel
+# runs on, except LV_DPI_DEF. What the shield conf sets (the display switch, the
+# status screen choice, the draw buffer) is not repeated here.
 
 if SHIELD_PROSPECTOR
 
-config MIPI_DBI
-    bool
-    default y
-
-config SPI
-    default y
+# A symbol of Zephyr, LVGL or the module gets its default here by configdefault,
+# never config: a config entry would be a second definition, which Kconfig ORs
+# into the symbol's dependencies, so SHIELD_PROSPECTOR alone would meet them and
+# the symbol would stay set with its own dependencies unmet (Zephyr's Kconfig
+# docs, "Multiple symbol definitions"). A choice stays a choice: configdefault
+# takes none, and a second entry of a choice adds no dependency.
 
 choice ST7789V_PIXEL_FORMAT
     default ST7789V_RGB565
 endchoice
 
-config LV_DPI_DEF
-    default 261
+# The panel's pixels an inch: sqrt(240^2 + 280^2) over its 1.69" diagonal.
+configdefault LV_DPI_DEF
+    default 218
 
-config LV_Z_BITS_PER_PIXEL
+configdefault LV_Z_BITS_PER_PIXEL
     default 16
 
 choice LV_COLOR_DEPTH
     default LV_COLOR_DEPTH_16
 endchoice
 
-config LV_COLOR_16_SWAP
+configdefault LV_COLOR_16_SWAP
     default y
 
 # The LVGL pool (sys_heap). A sprite's player keeps one allocation in it for
@@ -39,15 +41,11 @@ config LV_COLOR_16_SWAP
 # and checks a GIF against this value at build time, and src/sprite.c refuses a
 # received pack that does not fit when it opens it. 64 KiB holds any GIF of the
 # sprite box at 4 bits a pixel (276x170: 46,920 bytes) and about 200x140 at 8.
-config LV_Z_MEM_POOL_SIZE
+configdefault LV_Z_MEM_POOL_SIZE
     default 65536 if BEACON_SPRITE
     default 49152
 
-# The module's options the device turns on, as configdefault, never config: a
-# config entry here would be a second definition, which Kconfig ORs into the
-# option's dependencies, so SHIELD_PROSPECTOR alone would meet them and an
-# option would stay on with its own dependencies unmet (Zephyr's Kconfig
-# docs, "Multiple symbol definitions"). BEACON_SCREEN is the status screen,
+# The module's options the device turns on. BEACON_SCREEN is the status screen,
 # whose sources and options hang off it.
 configdefault BEACON_SCREEN
     default y
@@ -60,51 +58,5 @@ configdefault BEACON_SCREEN_DUMP
 
 configdefault BEACON_SPRITE_RECEIVE
     default y
-
-# The sprite receiver's link (src/ble_receiver.c). Measured on hardware: the
-# controller's defaults (27 byte PDUs, one RX buffer, the central's 30 ms
-# interval) moved about 4 kB/s; 251 byte PDUs with ten RX buffers at a 15 ms
-# interval, the scan stopped, about 75 kB/s.
-# The data length and the L2CAP MTU must follow the ACL buffer size, or the
-# host keeps 27 byte PDUs. The RX stack: the control callbacks erase and write
-# flash on that thread. The preferred parameters are what the device asks the
-# central for, BT_CONN_PARAM_UPDATE_TIMEOUT after the connection: 15 ms is
-# Apple's floor, and 4 s of supervision timeout rides out a flash erase.
-if BEACON_SPRITE_RECEIVE
-
-config BT_BUF_ACL_RX_SIZE
-    default 251
-
-config BT_BUF_ACL_TX_SIZE
-    default 251
-
-config BT_L2CAP_TX_MTU
-    default 247
-
-config BT_CTLR_DATA_LENGTH_MAX
-    default 251
-
-config BT_CTLR_RX_BUFFERS
-    default 10
-
-config BT_RX_STACK_SIZE
-    default 2048
-
-config BT_PERIPHERAL_PREF_MIN_INT
-    default 12
-
-config BT_PERIPHERAL_PREF_MAX_INT
-    default 12
-
-config BT_PERIPHERAL_PREF_LATENCY
-    default 0
-
-config BT_PERIPHERAL_PREF_TIMEOUT
-    default 400
-
-config BT_CONN_PARAM_UPDATE_TIMEOUT
-    default 1000
-
-endif # BEACON_SPRITE_RECEIVE
 
 endif

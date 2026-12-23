@@ -20,9 +20,7 @@
 / {
     chosen {
         zmk,kscan = &kscan0;
-        zmk,display = &st7789v;
         zephyr,display = &st7789v;
-        zephyr,console = &board_cdc_acm_uart;
     };
 
     /* ZMK requires a kscan; the device has no keys, and the keymap binds
@@ -41,10 +39,6 @@
             pwms = <&pwm0 0 PWM_USEC(1000) PWM_POLARITY_NORMAL>;
             label = "Backlight";
         };
-    };
-
-    aliases {
-        led0 = &backlight;
     };
 };
 
