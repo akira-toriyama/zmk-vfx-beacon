@@ -27,6 +27,7 @@ jobs:
   # a second time.
   matrix:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       include: ${{ steps.gen.outputs.include }}
     steps:
@@ -51,6 +52,7 @@ jobs:
   build:
     needs: matrix
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     # The toolchain image ZMK's own reusable workflow builds in.
     container:
       image: zmkfirmware/zmk-build-arm:stable
@@ -68,6 +70,10 @@ jobs:
           # Build-only: west and the build write locally, never push.
           persist-credentials: false
 
+      # The summary line names the commits this job builds. From a green run on
+      # main it is a pair that a config can pin when a later ZMK main breaks its
+      # build; a pull request's run names GitHub's test merge, not a commit of
+      # main.
       - name: West init + update (ZMK @ main)
         run: |
           set -euo pipefail
@@ -79,6 +85,9 @@ jobs:
           west init -l config
           west update --fetch-opt=--filter=tree:0
           west zephyr-export
+          zmk="$(git -C zmk rev-parse HEAD)"
+          module="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          echo "This job builds ZMK $zmk with zmk-vfx-beacon $module" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build firmware
         env:

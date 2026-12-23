@@ -12,9 +12,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Weekly: the manifest tracks zmk@main, so an upstream break surfaces here
-  # before it surfaces in canon's build. A failure notifies the repository
-  # owner without extra setup.
+  # ZMK is followed at main: the weekly run catches an upstream break while
+  # nothing is pushed here. GitHub notifies whoever last edited the cron line,
+  # and stops a public repository's schedule after 60 days without activity.
   schedule:
     - cron: "0 3 * * 1"
 

@@ -3,16 +3,19 @@ name: Release
 # On every push to main (a merged PR), glyph walks main since the last v* tag
 # (squash-safe: each merge point is expanded into its pull request's
 # pre-squash commits), computes the next version and the release notes in one
-# walk, and upserts the repository's single rolling DRAFT release. No tag is
-# created: publishing the draft by hand in the GitHub UI creates it. Merging
-# more grows the draft; unpublished versions never multiply.
+# walk, and upserts the repository's single rolling DRAFT release, unless no
+# commit of that walk moves the version: then there is no draft and nothing is
+# built. No tag is created: publishing the draft by hand in the GitHub UI
+# creates it. Merging more grows the draft; unpublished versions never
+# multiply.
 # workflow_dispatch with dry_run=true is a full preview (verdict + notes +
 # firmware as an artifact) that writes no draft and consumes no version.
 # Convention: https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md
 #
 # The firmware comes from the same reusable as CI (zmk-build.yml), so the
 # release cannot build something CI did not. Jobs: version (verdict + draft
-# upsert) -> build (reusable) -> draft (asset upload).
+# upsert, the earlier image off the draft) -> build (reusable) -> draft (asset
+# upload).
 on:
   push:
     branches: [main]
@@ -23,18 +26,21 @@ on:
         type: boolean
         default: false
 
+# Every job is bounded: with cancel-in-progress false a wedged run would hold
+# the group, and every later push would wait on it.
 concurrency:
   group: release
   cancel-in-progress: false
 
-# Least privilege: `version` (glyph upserts the draft) and `draft` (asset
-# upload) write releases; `build` reads only.
+# Least privilege: `version` (glyph upserts the draft, the earlier image comes
+# off it) and `draft` (asset upload) write releases; `build` reads only.
 permissions:
   contents: read
 
 jobs:
   version:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     outputs:
@@ -85,10 +91,35 @@ jobs:
             exit "$status"
           fi
           tag="$(jq -r .tag "$RUNNER_TEMP/verdict.json")"
+          action="$(jq -r .action "$RUNNER_TEMP/verdict.json")"
           jq -r .body "$RUNNER_TEMP/verdict.json" > RELEASE_NOTES.md
-          echo "release=true" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag"     >> "$GITHUB_OUTPUT"
-          echo "verdict: $tag (draft $(jq -r .action "$RUNNER_TEMP/verdict.json"))"
+          {
+            echo "release=true"
+            echo "tag=$tag"
+            echo "action=$action"
+          } >> "$GITHUB_OUTPUT"
+          echo "verdict: $tag (draft $action)"
+
+      # glyph has just written this push's notes and target over the draft, so a
+      # prospector.uf2 an earlier push attached is older than them. It comes off
+      # here, and the draft job attaches this push's: a failed or cancelled
+      # build, or a failure below, leaves the draft without an image, never an
+      # older one under these notes. A draft glyph has just created has none.
+      - name: Detach the earlier firmware from the rolling DRAFT
+        if: steps.verdict.outputs.release == 'true' && steps.verdict.outputs.action != 'create' && github.event.inputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.verdict.outputs.tag }}
+        run: |
+          set -euo pipefail
+          attached="$(gh release view "$TAG" --json assets --jq 'any(.assets[]; .name == "prospector.uf2")')"
+          if [ "$attached" = true ]; then
+            gh release delete-asset "$TAG" prospector.uf2 --yes
+            echo "detached the earlier prospector.uf2 from draft $TAG"
+          else
+            echo "draft $TAG has no prospector.uf2"
+          fi
 
       # The notes as an artifact, for the dry-run preview and the draft job's
       # summary (the draft body itself is written by glyph).
@@ -107,9 +138,10 @@ jobs:
   draft:
     needs: [version, build]
     # After a partial build too: a red check build (corne_left or reviung41,
-    # build.yaml) must not leave the notes the version job already upserted
-    # over an older prospector.uf2. A missing prospector.uf2 still stops the Collect step;
-    # a failed version job, after which no build ran, skips the job.
+    # build.yaml) must not keep this push's prospector.uf2 off the draft. A
+    # missing prospector.uf2 stops the Collect step, and the draft stays
+    # without an image (the version job took the earlier one off); a failed
+    # version job, after which no build ran, skips the job.
     if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.release == 'true' }}
     # Assets only: upload the firmware and prune anything outside the
     # allowlist. The draft itself (create / update / stale deletion / target)
@@ -117,6 +149,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       # No checkout here (artifact download only), so gh cannot read the repo

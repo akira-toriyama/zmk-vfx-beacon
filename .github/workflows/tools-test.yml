@@ -1,11 +1,11 @@
 name: Tools
 
-# The unit tests of tools/: sprite_pack.py, gifpics.py, sprite_colours.py and
-# name_dictionary.py on the Python that ships with the GitHub Ubuntu runner
-# (standard library only, nothing to install; the GIFs and the CSV they read
-# are written by the tests themselves), and the sprite sender's build and
-# tests on the macOS runner (its Xcode has XCTest, which a Mac with only
-# CommandLineTools lacks).
+# The unit tests of tools/ (standard library only, nothing to install; the
+# tests write the GIFs, the CSV and the font they read) on the Ubuntu runner's
+# python3 and on the macOS runner's /usr/bin/python3, the interpreter the
+# sprite sender runs the tools with (Tools.swift); and the sprite sender's
+# build and tests on the macOS runner (its Xcode has XCTest, which a Mac with
+# only CommandLineTools lacks).
 on:
   # push only on main: a PR branch is checked once, through pull_request.
   push:
@@ -25,6 +25,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,6 +36,7 @@ jobs:
 
   sender:
     runs-on: macos-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: tools/sprite-sender
@@ -43,6 +45,12 @@ jobs:
         with:
           # Test-only, never pushes.
           persist-credentials: false
+      # What this interpreter refuses, the Ubuntu job's newer one can accept.
+      - name: Run the tools' tests on /usr/bin/python3
+        working-directory: .
+        run: |
+          /usr/bin/python3 --version
+          /usr/bin/python3 -m unittest discover -v -s tools -p 'test_*.py'
       - name: Build
         run: swift build
       - name: Run the tests
