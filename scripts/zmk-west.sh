@@ -70,11 +70,16 @@ trust_workspace() {
   fi
 }
 
+# .west/beacon-updated is the manifest of the last update that ended well.
+# build.sh reads it: the clones alone do not tell, as west fetches zmk first and
+# the rest after it.
 cmd_update() {
   trust_workspace
   echo "=== west init/update"
+  rm -f .west/beacon-updated
   [ -d .west ] || west init -l config
   west update "$@"
+  cp config/west.yml .west/beacon-updated
 }
 
 # Zephyr only warns about a conf line that does not take, and Kconfig says

@@ -86,10 +86,12 @@
 # Workspace under $ZMK_WS, an absolute path outside this repository (default
 # ~/.cache/zmk-vfx-beacon), one for every checkout and one run at a time (.lock;
 # a parallel run takes a ZMK_WS of its own), kept between runs so that west
-# update runs once:
+# update runs once per config/west.yml:
 #   ws/       west topdir: ws/config (a copy of this repository's config/),
-#             .west/, zmk/, zephyr/, modules/, and build/<image name>/ with
-#             build.log, zephyr/.config, zephyr/zephyr.dts and zephyr/zmk.map
+#             .west/ (.west/beacon-updated: the config/west.yml of the last
+#             west update that ended well), zmk/, zephyr/, modules/, and
+#             build/<image name>/ with build.log, zephyr/.config,
+#             zephyr/zephyr.dts and zephyr/zmk.map
 #   module/   this repository's working tree without what its .gitignore files
 #             name, the Zephyr module root
 #   sprite/   this run's GIF as sprite.gif and its Kconfig fragment sprite.conf
@@ -410,7 +412,7 @@ if [ ${#KCONFIG[@]} -gt 0 ]; then
 fi
 
 NEED_UPDATE=0
-if [ ! -d "$TOP/.west" ] || [ ! -d "$TOP/zmk/app" ] || [ "$FORCE_UPDATE" -eq 1 ]; then
+if [ "$FORCE_UPDATE" -eq 1 ] || ! cmp -s "$TOP/config/west.yml" "$TOP/.west/beacon-updated"; then
   NEED_UPDATE=1
 fi
 
