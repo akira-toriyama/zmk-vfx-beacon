@@ -19,8 +19,9 @@
  * - The pack is memory that stays readable and unchanged while shown: the
  *   embedded array, or the room's flash until the receiver erases it (it
  *   freezes the sprite first). At creation the room's pack comes first when
- *   it is whole, then the embedded one; a received pack replaces either,
- *   and a failed transfer falls back to the embedded one or to no sprite.
+ *   it is whole, then the embedded one; a received pack replaces either.
+ *   After a failed transfer, or in place of a received pack that does not
+ *   open or that breaks while it plays, the embedded one plays, or nothing.
  *   The pool holds one block for the animation with the largest canvas in
  *   the file: that canvas (stride x height bytes, 4 or 8 bits a pixel) and
  *   the decoded picture 0, the dictionary every other picture inflates
@@ -29,12 +30,12 @@
  *   (status_observer.h modifiers, which the keyboard confirms as held so a
  *   thumb's mod-tap never flips it; sprite_clock_side()). A switch
  *   decodes the other animation's dictionary and starts it from its first
- *   frame. Both are drawn at one scale, the largest at which the larger
- *   fills its box (fit()), so a switch changes the drawing's size, not its
- *   pixels'. The pack's name goes to the HP bar (hp_bar.h).
+ *   frame, the frames still queued dropped. Both are drawn at one scale, the
+ *   largest at which the larger fills its box (fit()), so a switch changes
+ *   the drawing's size, not its pixels'. The pack's name goes to the HP bar
+ *   (hp_bar.h).
  * - The sprite's object and timer exist while a pack is open: a build
- *   without an embedded pack shows nothing until one is received, and
- *   malformed data removes the sprite until the next pack.
+ *   without an embedded pack shows nothing until one is received.
  * - Every frame names a picture, so the player never decodes to move: every
  *   TICK_MS the clock (sprite_clock.c) moves the frame index, by the tempo or
  *   by the key presses, and the player decodes once, the frame that is due
@@ -53,8 +54,11 @@
  *   beacon_sprite_show().
  * - Display work queue only (LV_USE_OS=0): creation, the timer, the draw
  *   event, show and freeze.
- * - A picture that does not inflate (foreign or erased flash): the sprite
- *   is removed and its pool memory freed; the rest of the screen stays.
+ * - Opening a pack decodes what its first frame needs. A later picture that
+ *   does not inflate (tools/sprite_pack.py makes no such pack) ends the pack
+ *   when it comes up (drop_pack()); the rest of the screen stays. The room's
+ *   pack is still whole by its CRC-32, so every boot plays it again up to that
+ *   picture, until a transfer replaces it.
  */
 
 #include <stdint.h>
@@ -190,11 +194,22 @@ static void detach(void) {
     sprite.file = NULL;
     sprite.frozen = false;
     beacon_hp_bar_set_name("", 0);
+    LOG_INF("sprite: none");
 }
 
-static void remove_sprite(const char *why) {
-    LOG_ERR("sprite removed: %s", why);
-    detach();
+static bool show(const uint8_t *data, size_t avail);
+
+/* The open pack turned out malformed: what show() falls back to plays, unless
+ * that is the very pack, which would fail again at the same picture. */
+static void drop_pack(const char *why) {
+    LOG_ERR("sprite: pack dropped, %s", why);
+#if IS_ENABLED(CONFIG_BEACON_SPRITE_EMBEDDED)
+    if (sprite.file == sprite_embedded) {
+        detach();
+        return;
+    }
+#endif
+    show(NULL, 0);
 }
 
 static void log_stats(void) {
@@ -254,7 +269,7 @@ static void tick(lv_timer_t *timer) {
 
     if (side != sprite.side) {
         if (!set_side(side)) {
-            remove_sprite("malformed animation data");
+            drop_pack("a picture of its other side does not inflate");
             return;
         }
         sprite.switches++;
@@ -278,7 +293,7 @@ static void tick(lv_timer_t *timer) {
     sprite.dropped += moves.dropped;
     if (moves.show) {
         if (!load_picture(frame_picture(sprite.clock.frame))) {
-            remove_sprite("malformed picture data");
+            drop_pack("a picture does not inflate");
             return;
         }
         if (sprite.picture != sprite.shown) {
@@ -392,48 +407,50 @@ static bool set_side(uint8_t side) {
         const uint8_t *rgb = a->palette + 3 * i;
         sprite.lut[i + 1] = (uint16_t)((rgb[0] & 0xf8) << 8 | (rgb[1] & 0xfc) << 3 | rgb[2] >> 3);
     }
-    const uint32_t start = k_cycle_get_32();
     if (sprite_pack_decode(a, 0, sprite.dict, NULL) != 0) {
         return false;
     }
-    const uint32_t dict_us = cycles_to_us(k_cycle_get_32() - start);
-
     sprite.picture = UINT16_MAX;
     sprite.shown = UINT16_MAX;
-    if (!load_picture(frame_picture(0))) {
-        return false;
-    }
-    LOG_DBG("side %u: %ux%u, %u pictures, %u frames, dictionary in %u us", side, a->width,
-            a->height, a->pictures, a->frames, dict_us);
-    return true;
+    return load_picture(frame_picture(0));
 }
 
-/* Opens file as sprite.file with its animation `side` decoded; every
- * animation in the file must fit sprite.box at 1x: blit() never scales down.
- * The previous pack's buffers go first, open or not. */
-static bool open_file(const uint8_t *file, size_t avail, uint8_t side) {
+/* Opens file as sprite.file with its animation `side` decoded. NULL when it
+ * opened, else why not. Every animation in the file must fit sprite.box at 1x,
+ * as blit() never scales down, and the block must leave the pool its reserve,
+ * the rule of CMakeLists.txt for an embedded GIF. A file that these checks
+ * refuse leaves the previous pack open. After them the previous pack's block
+ * goes first, as the pool may not hold two, and a failure leaves no pack. */
+static const char *open_file(const uint8_t *file, size_t avail, uint8_t side) {
     uint32_t total;
     const int sides = sprite_pack_count(file, avail, &total);
     size_t buffer = 0;
     size_t name_len;
 
     if (sides <= 0 || side >= sides) {
-        return false;
+        return "not a pack";
     }
     const char *name = sprite_pack_name(file, &name_len);
     for (int i = 0; i < sides; i++) {
         struct sprite_pack_anim a;
 
-        if (!sprite_pack_open(file, i, &a) || a.width > lv_area_get_width(&sprite.box) ||
+        if (!sprite_pack_open(file, i, &a)) {
+            return "its tables break the layout";
+        }
+        if (a.width > lv_area_get_width(&sprite.box) ||
             a.height > lv_area_get_height(&sprite.box)) {
-            return false;
+            return "its canvas is larger than the box";
         }
         buffer = MAX(buffer, (size_t)a.stride * a.height);
     }
+    if (2 * buffer + BEACON_SPRITE_POOL_RESERVE > CONFIG_LV_Z_MEM_POOL_SIZE) {
+        return "its canvas is too large for the lvgl pool";
+    }
     free_buffers();
+    sprite.file = NULL;
     sprite.canvas = lv_malloc(2 * buffer);
     if (sprite.canvas == NULL) {
-        return false;
+        return "the lvgl pool has no free block for it";
     }
     sprite.dict = sprite.canvas + buffer;
     sprite.buffer = buffer;
@@ -443,7 +460,7 @@ static bool open_file(const uint8_t *file, size_t avail, uint8_t side) {
     if (!set_side(side)) {
         free_buffers();
         sprite.file = NULL;
-        return false;
+        return "its first picture does not inflate";
     }
     const struct sprite_pack_anim *a = &sprite.anim;
 
@@ -452,7 +469,7 @@ static bool open_file(const uint8_t *file, size_t avail, uint8_t side) {
             a->width, a->height, a->bpp, a->colours, a->pictures, a->frames, side, sprite.sides,
             (unsigned int)(2 * sprite.buffer));
     beacon_hp_bar_set_name(name, name_len);
-    return true;
+    return NULL;
 }
 
 /* The scale at which animation a fills the box, as a fraction. */
@@ -531,7 +548,7 @@ static void attach(void) {
 /* The open animation from its first frame, the one set_side() left in the
  * canvas, the tempo from now. */
 static void retime(void) {
-    sprite_clock_start(&sprite.clock, lv_tick_get());
+    sprite.dropped += sprite_clock_start(&sprite.clock, lv_tick_get());
     sprite.shown = sprite.picture;
     sprite.render_pending = true;
     lv_obj_invalidate(sprite.obj);
@@ -554,24 +571,26 @@ static void restart(void) {
 /* Opens and shows data; on failure, the embedded pack if there is one, else
  * nothing. True when data is what shows. */
 static bool show(const uint8_t *data, size_t avail) {
-    if (data != NULL && open_file(data, avail, 0)) {
-        restart();
-        return true;
-    }
     if (data != NULL) {
-        LOG_ERR("sprite: pack rejected or no pool memory for it (%u bytes readable)",
-                (unsigned int)avail);
+        const char *why = open_file(data, avail, 0);
+
+        if (why == NULL) {
+            restart();
+            return true;
+        }
+        LOG_ERR("sprite: pack refused, %s (%u bytes readable)", why, (unsigned int)avail);
     }
 #if IS_ENABLED(CONFIG_BEACON_SPRITE_EMBEDDED)
-    if (open_file(sprite_embedded, sizeof(sprite_embedded), 0)) {
+    const char *why = open_file(sprite_embedded, sizeof(sprite_embedded), 0);
+
+    if (why == NULL) {
         restart();
         return false;
     }
-    LOG_ERR("sprite: the embedded pack does not open (%u bytes)",
+    LOG_ERR("sprite: the embedded pack does not open, %s (%u bytes)", why,
             (unsigned int)sizeof(sprite_embedded));
 #endif
     detach();
-    LOG_INF("sprite: none");
     return false;
 }
 

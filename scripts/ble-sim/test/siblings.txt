@@ -1,3 +1,4 @@
-./ble_test_central.exe -d=2
+./ble_test_central.exe -d=2 -wait_on_start=2000 -skip_set_security_on_connect -skip_discovery_on_connect
 ./tests_ble_beacon_peripheral.exe -d=3
 ./beacon_observer.exe -d=4
+./ble_test_central.exe -d=5 -wait_on_start=4000

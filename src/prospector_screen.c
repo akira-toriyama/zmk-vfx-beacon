@@ -66,13 +66,14 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE),
 #define LOG_PERIOD_MS 60000
 
 #if IS_ENABLED(CONFIG_BEACON_SPRITE_EMBEDDED)
-/* CMakeLists.txt passes the GIF's size; sprite.c scales it up, never down,
- * and checks a received pack against the same box at run time. The messages
- * avoid apostrophes, which GCC prints escaped. */
-BUILD_ASSERT(BEACON_SPRITE_GIF_W <= SPRITE_BOX_W,
+/* CMakeLists.txt passes the size of the pack's canvas: the box that the GIF's
+ * pictures ink together, its transparent margin cut off. sprite.c scales it up,
+ * never down, and checks a received pack against the same box at run time. The
+ * messages avoid apostrophes, which GCC prints escaped. */
+BUILD_ASSERT(BEACON_SPRITE_CANVAS_W <= SPRITE_BOX_W,
              "CONFIG_BEACON_SPRITE_GIF is wider than the sprite box: the panel width less "
              "SPRITE_INSET_PX on each side (prospector_screen.c)");
-BUILD_ASSERT(BEACON_SPRITE_GIF_H <= SPRITE_BOX_H,
+BUILD_ASSERT(BEACON_SPRITE_CANVAS_H <= SPRITE_BOX_H,
              "CONFIG_BEACON_SPRITE_GIF is taller than the sprite box: the panel height less "
              "SPRITE_INSET_PX above and the HP bar box and margin below, a row taller with "
              "the name row, CONFIG_BEACON_HP_BAR_NAME_ROW (prospector_screen.c, hp_bar.h)");

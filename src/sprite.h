@@ -21,19 +21,22 @@
  * that fits, centred, standing on the box's bottom edge. It plays the pack in
  * the sprite room when that is whole (CONFIG_BEACON_SPRITE_RECEIVE), else the
  * embedded one (CONFIG_BEACON_SPRITE_EMBEDDED), else nothing until
- * beacon_sprite_show() brings one. It plays at SPEED_PCT of the GIF's own
- * tempo (sprite.c) while nobody types and steps on the key presses the
- * observer counts (status_observer.h) otherwise, and names the HP bar's row
- * (hp_bar.h) after the pack. A pack that cannot be opened (no pool memory for
- * it, larger than the box) logs why and shows nothing; malformed data later
- * removes the sprite. Call once, after the HP bar exists. */
+ * beacon_sprite_show() brings one. It plays at SPRITE_CLOCK_SPEED_PCT of the
+ * GIF's own tempo (sprite_clock.h) while nobody types and steps on the key
+ * presses the observer counts (status_observer.h) otherwise, and names the HP
+ * bar's row (hp_bar.h) after the pack. A pack that does not open (not a pack,
+ * tables that break the layout in tools/sprite_pack.py's docstring, a canvas
+ * larger than the box, no pool memory for it, a first picture that does not
+ * inflate) is not shown, and the log says why; the embedded pack plays in its
+ * place, or nothing. A later picture that does not inflate ends the pack in the
+ * same way, and leaves no sprite when it is the embedded pack's. Call once,
+ * after the HP bar exists. */
 void beacon_sprite_create(lv_obj_t *screen, const lv_area_t *box);
 
 /* Plays the pack at data, memory that stays readable and unchanged while
  * shown (avail bytes of it readable), front animation first, in place of
  * the current sprite; NULL falls back to the embedded pack, or to no sprite.
- * Unfreezes. False, with the fallback shown, when data does not open or
- * exceeds the box. */
+ * Unfreezes. False, with the fallback shown, when data does not open. */
 bool beacon_sprite_show(const uint8_t *data, size_t avail);
 
 /* Stops decoding until the next beacon_sprite_show(): the canvas stays on
