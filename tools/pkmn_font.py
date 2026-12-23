@@ -2,15 +2,16 @@
 """The HP bar's katakana font, generated from the pkmn TTF.
 
   pkmn_font.py <pkmn_s.ttf> -o <dir>        writes font_pkmn.c and font_pkmn.h into dir
-  pkmn_font.py preview <pkmn_s.ttf> <text>  prints text's glyphs as pixels, one row a line
+  pkmn_font.py preview <pkmn_s.ttf> <text>  prints a katakana text's glyphs
+                                            (sprite_pack.KATAKANA_RANGES) as pixels, one row a line
 
 pkmn (https://github.com/nue-of-k/pkmn, MIT, Copyright (c) 2009-2015 Nue)
 redraws the letters of the first Game Boy games: every outline is a union of
 squares on an 8-dot grid (unitsPerEm 1024, a dot 128 units), a glyph 8 dots
 wide, 7 above the base line and 1 below, with a dakuten or handakuten in the
 3 dots above that. This writes PKMN Strict (pkmn_s.ttf) at 2 px a dot, every
-stroke BOLD_PX wider to the right and the bottom (the user found the plain
-2 px strokes thin beside unscii 16, 2026-10-26), as an LVGL font
+stroke BOLD_PX wider to the right and the bottom (a 2 px stroke looks thin
+beside the HP bar's unscii 16), as an LVGL font
 (lv_font_fmt_txt, 1 bit a pixel, uncompressed; the layout of lv_font_conv's
 output, which LVGL's own unscii fonts share): a 16 px cell on a 23 px line,
 the base line 3 px above its bottom. The glyphs are the whole of
@@ -19,10 +20,11 @@ names the subject. The TTF is not in the repository: clone pkmn and pass its
 ttf/pkmn_s.ttf; the header records the file's SHA-256.
 
 Standard library only (macOS /usr/bin/python3, 3.9). Exit 0, 2 on bad input
-or a TTF this does not understand (curves, composites, coordinates off the
-grid, a glyph of the ranges missing or without an outline: 29 of pkmn's
-fullwidth forms are empty, so the ranges leave them out): the font is read
-for this one typeface.
+(a preview's character outside the ranges, a cut or malformed TTF) or a TTF
+this does not understand (curves, composites, coordinates off the grid, a
+glyph of the ranges missing or without an outline: 29 of pkmn's fullwidth
+forms are empty, so the ranges leave them out): the font is read for this one
+typeface.
 """
 import hashlib
 import os
@@ -107,6 +109,8 @@ class TrueType:
         mapping = {}
         for i in range(groups):
             start, end, gid = struct.unpack_from(">III", self.data, off + 16 + 12 * i)
+            if end > 0x10FFFF:
+                raise FontError("a cmap group ends at U+%04X" % end)
             for c in range(start, end + 1):
                 mapping[c] = gid + c - start
         return mapping
@@ -260,7 +264,7 @@ def codepoints():
 def read_glyphs(ttf):
     """[(codepoint, Glyph)] over codepoints(), sorted; FontError on one the TTF lacks."""
     dot = ttf.units_per_em // 8
-    if dot * 8 != ttf.units_per_em:
+    if dot == 0 or dot * 8 != ttf.units_per_em:
         raise FontError("unitsPerEm %d is not 8 dots" % ttf.units_per_em)
     glyphs = []
     for c in codepoints():
@@ -271,6 +275,8 @@ def read_glyphs(ttf):
             glyphs.append((c, rasterize(ttf, gid, dot)))
         except FontError as e:
             raise FontError("U+%04X: %s" % (c, e))
+        except (IndexError, struct.error):
+            raise FontError("U+%04X: its outline is cut short or malformed" % c)
     return glyphs
 
 
@@ -461,15 +467,17 @@ const lv_font_t %s = {
 
 def preview(ttf, text):
     """text as the device draws it: a pixel a character, the line's rows top
-    to bottom, each glyph in its cell."""
-    dot = ttf.units_per_em // 8
-    line_h, base, _ = metrics(read_glyphs(ttf))
+    to bottom, each glyph in its cell. FontError on a character outside
+    sprite_pack.KATAKANA_RANGES, which are all the font holds (the device
+    draws an ASCII name in unscii 16)."""
+    font = read_glyphs(ttf)
+    line_h, base, _ = metrics(font)
+    by_code = dict(font)
     glyphs = []
     for ch in text:
-        gid = ttf.cmap.get(ord(ch))
-        if not gid:
-            raise FontError("U+%04X is not in the font" % ord(ch))
-        glyphs.append(rasterize(ttf, gid, dot))
+        if ord(ch) not in by_code:
+            raise FontError("U+%04X is not in sprite_pack.KATAKANA_RANGES" % ord(ch))
+        glyphs.append(by_code[ord(ch)])
     lines = []
     for y in range(line_h):
         line = ""
@@ -499,17 +507,21 @@ def main(argv):
             ttf = TrueType(data)
             glyphs = read_glyphs(ttf)
             sha = hashlib.sha256(data).hexdigest()
+            header, source = header_text(glyphs, sha), source_text(glyphs, sha)
             with open(os.path.join(argv[2], "font_pkmn.h"), "w", encoding="utf-8") as f:
-                f.write(header_text(glyphs, sha))
+                f.write(header)
             with open(os.path.join(argv[2], "font_pkmn.c"), "w", encoding="utf-8") as f:
-                f.write(source_text(glyphs, sha))
+                f.write(source)
             line_h, base, above = metrics(glyphs)
             total = sum(len(bitmap(g)) for _, g in glyphs)
             print("%d glyphs, %d bitmap bytes, line %d px, base line %d, %d above the cell" % (
                 len(glyphs), total, line_h, base, above))
             return 0
-    except (FontError, OSError, struct.error) as e:
+    except (FontError, OSError) as e:
         print("pkmn_font: %s" % e, file=sys.stderr)
+        return 2
+    except (IndexError, struct.error):
+        print("pkmn_font: the TTF is cut short or malformed", file=sys.stderr)
         return 2
     print(__doc__, file=sys.stderr)
     return 2
