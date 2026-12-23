@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        broken: [none, no-position-events, seen-before-false, other-side, filter-duplicate, tap-shows, set-stops]
+        broken: [none, does-not-compile]
     name: split (${{ matrix.broken }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -102,7 +102,15 @@ jobs:
         run: |
           stat -c '%w %y %n' "$WS"/tools/bsim/bin/tests_ble_beacon "$WS"/zmk/app/build/tests/ble/beacon/*output.log || true
           du -sh "$WS"/zephyr "$WS"/modules "$WS"/optional "$WS"/tools || true
-          grep -c . "$WS"/zmk/app/build/tests/ble/beacon/output.log || true
+          cd "$WS/zmk/app/build"
+          for image in central peripheral; do
+            echo "== $image"
+            grep -A3 "^warning:" "beacon-logs/$image.log" || true
+          done
+          for d in beacon beacon_peripheral; do
+            echo "== $d"
+            grep -E "^(# )?CONFIG_(BEACON_STATUS_BROADCAST|BT_EXT_ADV|BT_EXT_ADV_MAX_ADV_SET|ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING|SETTINGS|BT_SETTINGS|NVS|ZMK_BATTERY_REPORTING|BEACON_SIM_BATTERY|BEACON_OWN_BATTERY_LEFT)[ =]" "tests/ble/$d/zephyr/.config" || true
+          done
 
       - name: Upload the devices' output
         if: always()

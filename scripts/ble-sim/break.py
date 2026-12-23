@@ -10,6 +10,7 @@ EDITS = {
                            "    for (unsigned int i = 0; i < 0; i++) {\n        if (seen[i]")],
     "other-side": [(B, "return source == 0 ? 1 - OWN_BYTE : -1;", "return source == 0 ? OWN_BYTE : -1;")],
     "filter-duplicate": [(O, ".options = BT_LE_SCAN_OPT_NONE,", ".options = BT_LE_SCAN_OPT_FILTER_DUPLICATE,")],
+    "does-not-compile": [(O, "static struct k_spinlock status_lock;", "static struct k_spinlock status_lock")],
     # beyond the task's four: a mod-tap's tap that shows, and a set that stops
     "tap-shows": [(B, "#define MOD_CONFIRM_MS 200", "#define MOD_CONFIRM_MS 0")],
     "set-stops": [(B, "    } else {\n        fill_payload();", "    } else {\n        if (k_uptime_get() > 35000) {\n            bt_le_ext_adv_stop(adv);\n        }\n        fill_payload();")],
