@@ -61,10 +61,10 @@ configdefault BEACON_SCREEN_DUMP
 configdefault BEACON_SPRITE_RECEIVE
     default y
 
-# The sprite receiver's link (src/ble_receiver.c). Measured on hardware
-# 2026-10-05 (canon t-fvqx) with a 122 KB transfer: the controller's defaults
-# (27 byte PDUs, one RX buffer, the central's 30 ms interval) took 28 s; 251
-# byte PDUs with ten RX buffers at a 15 ms interval, the scan stopped, 1.6 s.
+# The sprite receiver's link (src/ble_receiver.c). Measured on hardware: the
+# controller's defaults (27 byte PDUs, one RX buffer, the central's 30 ms
+# interval) moved about 4 kB/s; 251 byte PDUs with ten RX buffers at a 15 ms
+# interval, the scan stopped, about 75 kB/s.
 # The data length and the L2CAP MTU must follow the ACL buffer size, or the
 # host keeps 27 byte PDUs. The RX stack: the control callbacks erase and write
 # flash on that thread. The preferred parameters are what the device asks the

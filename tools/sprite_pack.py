@@ -7,15 +7,16 @@
 
 `pack` writes the file and prints one line per animation
 (`animation N: WxH bpp B colours C pictures P frames F bytes N`) and the total;
-nothing it prints names the GIF or the sprite. Each animation's canvas is the
-GIF's cut to the box its pictures ink, together (crop): the player draws a
-canvas scaled to its box and standing on the HP bar, at one scale for both
-animations, so a transparent margin in one GIF would shrink and lift the
-other's drawing (a 96x96 back view with 21 rows of margin above and 26 below
-drew its 43x43 front view at 76 px under 94 px of empty box, canon t-t4y4,
-2026-11-03). A GIF that inks nothing is refused, as before (no colours). The name is 15 bytes of UTF-8
-at most, all printable ASCII or all katakana (check_name: what the HP bar's
-two fonts show); `--name-stdin` reads it from stdin, UTF-8, one line, as the
+no line it prints holds the GIF's path or the sprite's name, but its sizes can
+point to a GIF of a public collection: keep its output out of anything public.
+Each animation's canvas is the GIF's cut to the box its pictures ink, together
+(crop): the player draws a canvas scaled to its box and standing on the HP bar,
+at one scale for both animations, so a transparent margin in one GIF would
+shrink the other's drawing (a back view padded to twice its drawing's height
+would halve a front view as tall as that drawing). A GIF that inks nothing is
+refused (no colours). The name is 15 bytes of UTF-8 at most, all printable
+ASCII or all katakana (check_name: what the HP bar's two fonts show);
+`--name-stdin` reads it from stdin, UTF-8, one line, as the
 sprite sender passes it (an argument of Foundation's Process arrives
 decomposed, and the font has no combining marks). `check` unpacks the file the
 way the Prospector Dongle decodes it and compares every frame's pixels and

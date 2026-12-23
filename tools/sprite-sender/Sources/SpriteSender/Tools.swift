@@ -37,7 +37,7 @@ enum Tools {
     /// stdout, or Error.exited. Text that must arrive as it is goes through
     /// `input`, never an argument: Process hands the child its arguments in
     /// the file system's representation, decomposed (a katakana with a
-    /// dakuten became two code points, 2026-10-26), and a path survives that
+    /// dakuten becomes two code points), and a path survives that
     /// (the file systems look names up without regard to it) where a sprite
     /// name does not.
     static func run(_ name: String, _ arguments: [String], input: Data? = nil) throws -> Data {

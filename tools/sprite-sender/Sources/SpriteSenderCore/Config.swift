@@ -4,7 +4,7 @@ import Foundation
 /// relative ones resolve against the file's directory, so the file need not
 /// sit with the collection.
 ///
-///   { "front": "<dir>", "back": "<dir>", "state": "<file>", "range": "1 ~ 151",
+///   { "front": "<dir>", "back": "<dir>", "state": "<file>", "range": "1 ~ 649",
 ///     "names": "<pokemon_species_names.csv>" }
 ///
 /// `back` is optional: without it every pack holds the front animation only.

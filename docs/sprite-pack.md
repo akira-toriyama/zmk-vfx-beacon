@@ -21,9 +21,10 @@ changes over the air:
 - A sprite animation repeats its pictures (a breathing cycle goes A B C B A),
   and a GIF stores every repeat again. On a collection of 649 front and back
   pairs, 105,673 frames showed only 36,015 distinct pictures.
-- gifdec keeps 5 bytes a pixel plus a 16 KiB LZW cache in the LVGL pool: a
-  153x94 sprite needed about 98 KB of a 90,112 byte pool and could not be
-  built.
+- gifdec keeps 5 bytes a pixel plus a 16 KiB LZW cache in the LVGL pool. A
+  sprite that fills the box (276x170 with the name row) would need over
+  250 KB, and one of a third of that area 94,584 bytes, more than the 90,112
+  byte pool gifdec had.
 
 ## What a pack stores
 
@@ -37,9 +38,10 @@ changes over the air:
   distinct pictures, and the frames as (picture, delay) pairs. The canvas is
   the GIF's cut to the box its pictures ink, all of them together, so that
   no transparent margin reaches the player, which scales a canvas to its box
-  at one scale for both views (`sprite_pack.py`'s `crop`; uncut, a 96x96
-  back view with 47 blank rows drew its tightly cut front view at 76 px
-  under 94 px of empty box). Every picture is that whole canvas,
+  at one scale for both views (`sprite_pack.py`'s `crop`). Uncut, a back
+  view padded to twice its drawing's height would set the scale, and a tightly
+  cut front view as tall as that drawing would fill only the lower half of the
+  box. Every picture is that whole canvas,
   composited as a browser would show it: pixel value 0 is transparent and
   1..n index the palette. Pixels are packed 4 to a byte pair
   when the palette has 15 colours or fewer (most sprites), 8 bits otherwise.
@@ -48,7 +50,8 @@ changes over the air:
   dictionary of every other picture. Any picture therefore decodes in one step
   from the file and the decoded picture 0, in any order, into one canvas
   buffer of stride x height bytes. The device keeps the canvas and the
-  dictionary: 2 x stride x height bytes, 14,476 for the 153x94 sprite.
+  dictionary: 2 x stride x height bytes, 46,920 for a sprite that fills the
+  276x170 box at 4 bits a pixel.
 - A frame's delay is in 10 ms units as the device plays it: the converter
   turns 0 and 1 into 10 (100 ms), as browsers do, so the player applies no
   rule of its own.

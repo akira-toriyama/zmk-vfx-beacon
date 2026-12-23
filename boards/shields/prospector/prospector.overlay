@@ -141,11 +141,12 @@
 
 /* The sprite room (src/ble_receiver.c): one 384 KiB partition for a sprite
  * pack received over BLE, cut from the code partition so that the linker
- * stops an image that would reach it (356 KiB stay for the code: a logging
- * sprite build with the receiver took 316 KB, 2026-10-06). Above 0xdffff the
- * UF2 bootloader stages its self-update (0xe0000-0xe9fff) and keeps its
- * reserve; the storage partition at 0xec000 is untouched. A UF2 flash leaves
- * the room alone: the bootloader writes only the pages an image carries. */
+ * stops an image that would reach it (356 KiB stay for the code and an
+ * embedded pack, about 80 KB of it for the pack of a build with the receiver:
+ * README, Limits). Above 0xdffff the UF2 bootloader stages its self-update
+ * (0xe0000-0xe9fff) and keeps its reserve; the storage partition at 0xec000
+ * is untouched. A UF2 flash leaves the room alone: the bootloader writes only
+ * the pages an image carries. */
 &code_partition {
     reg = <0x00027000 0x00059000>;
 };

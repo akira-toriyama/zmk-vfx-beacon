@@ -23,7 +23,7 @@ final class Sender: NSObject {
     static let scanSeconds = 30.0
     /// Connecting, discovering the service and the interval wait.
     static let connectSeconds = 20.0
-    /// A 206 KB pack took 20 s (hardware 2026-10-12).
+    /// A pack takes about a tenth of a second a KB: a full room about 40 s.
     static let transferSeconds = 120.0
     /// The device asks for the interval a second after connecting and a Mac
     /// applies it within another (hardware 2026-10-12); the transfer runs at

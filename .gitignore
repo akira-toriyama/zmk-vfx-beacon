@@ -7,6 +7,11 @@
 # Sprite GIFs are personal files: never committed, nor anything derived from them
 *.[gG][iI][fF]
 *.[sS][pP][kK]
+# The other two files that tools/sprite_fetch.py writes beside its GIF:
+# sprite.conf holds the GIF's path and the sprite's name, names.csv is the CSV
+# the name came from
+sprite.conf
+names.csv
 
 # Python
 __pycache__/

@@ -319,6 +319,9 @@ Three routes, by what you have (Then, as you want them: a sprite, above):
   sender names it; the Actions route's repository inputs are its flags), and
   `./scripts/build.sh --sprite <dir>/sprite.gif --sprite-name <that name>`
   builds `firmware/prospector-sprite.uf2` (Building this repository, below).
+  Keep `<dir>` outside every repository (a clone of this one ignores the
+  files the tool writes there), and keep both commands' output out of anything
+  public: it can point to the GIF (Limits, below).
   The image keeps the receiver, so the embedded pack is bounded at about
   80 KB (Limits, below), and a pack in the sprite room plays in its place.
 - **A Mac: the sprite sender.** The image stays as it is and the sprite
@@ -592,8 +595,8 @@ a serial monitor or `stty` included, does the same. A logging build
 The screen plays a sprite pack (The sprite pack, below) above the HP bar:
 centred, standing on the bar, and scaled to the largest size of its own
 proportions that fits the space above it, 2 px in from the panel's top and
-sides (a 90x90 px GIF shows at 198x198, or 170x170 above a bar with a name
-row). A transparent margin in the GIF is cut off when the pack is made, so
+sides (a 100x100 px GIF, say, shows at 198x198, or 170x170 above a bar with a
+name row). A transparent margin in the GIF is cut off when the pack is made, so
 the drawing is the pixels the GIF inks, at whichever size the GIF padded them
 to. The pack comes from one of two places: the sprite room in flash, where a
 Mac put it over BLE (Swapping the sprite over BLE, below), or the image, when
@@ -633,8 +636,8 @@ second leaves the front view.
 The sprite draws itself: the player inflates the frame's picture into a
 packed canvas and scales it straight into the display buffer by nearest
 neighbour (`src/sprite.c`), and the panel's SPI runs at 32 MHz. Redrawing a
-sprite shown at about 2x takes 27-51 ms, flush included, and inflating a
-picture of about a fifth of the panel's pixels 6-9 ms; a frame whose picture
+sprite takes 27-51 ms, flush included, and inflating a picture 0.4-0.6 ms per
+1,000 pixels; a frame whose picture
 is already on the canvas costs nothing, and catching up after a slow render
 moves the frame index without decoding. 32 MHz is above the ST7789V data
 sheet's write cycle; should the panel show noise, the fallback is 20 MHz
@@ -668,7 +671,12 @@ Limits:
   `--sprite-name <text>` adds the name (15 bytes of UTF-8 at most, printable
   ASCII or katakana, without a double quote, a backslash or `??`); it names
   the GIF's subject, so it stays out of
-  repositories like the GIF, and the script prints neither. CI and the release
+  repositories like the GIF, and the script prints neither. Its output still
+  tells something of the GIF: the GIF's size, CMake's `Sprite:` line and the
+  image's FLASH use can name a GIF of a public collection to someone who has
+  it, and the name's alphabet says whether its katakana name fit. So keep the
+  build's output out of anything public, like the sender's lines (The sprite
+  sender, below). CI and the release
   build without an embedded sprite or a name: that image shows the sprite
   received last, or none.
 - A received pack has the same limits, checked when it is opened: one that
@@ -725,7 +733,8 @@ python3 tools/sprite_pack.py info <pack.spk>
 ```
 
 The GIF, the pack and the name are personal and stay out of repositories,
-as above; the tool prints sizes and the name's alphabet only.
+as above. The tool prints sizes and the name's alphabet only, which can still
+point to a GIF of a public collection: keep its output out of anything public.
 
 `tools/sprite_colours.py [--count N] <front.gif> [<back.gif>]` prints the
 colours a sprite shows most, one line of five (or N) `RRGGBB` words: in each
@@ -742,7 +751,9 @@ key LEDs of a keyboard running
 [zmk-vfx-lantern](https://github.com/akira-toriyama/zmk-vfx-lantern) take the line
 as their palette, slot 0 first: its `tools/lantern_port.py palette` writes it
 on the keyboard's port (zmk-vfx-lantern's README, The host); the docstring has
-the numbers and why.
+the constants and why. The line can point to the GIF, because the same tool
+over the same public collection gives anyone the same line: keep it out of
+anything public, like the pack and the name.
 
 ### The sprite sender
 
@@ -769,8 +780,8 @@ SpriteSender.app/Contents/MacOS/sprite-sender colours --config <sender.json> [--
 `front` named a positive integer as plain digits and `.gif`, exactly:
 `<number>-<form>.gif`, any other name and the subdirectories stay out. Its back
 view is the file of the same name in `back`; without one the pack holds the
-front only. `range` keeps only those numbers: `"1 ~ 151"` goes from the first
-to the 151st and back to the first, and `"100 ~"` runs from 100 to the last
+front only. `range` keeps only those numbers: `"1 ~ 649"` goes from the first
+to the 649th and back to the first, and `"100 ~"` runs from 100 to the last
 number there is. Give a range when `front` holds more than the set you want:
 without one every number is in the rotation, and in a directory of National
 Pokédex GIFs not every number is a species. A state outside the range continues
@@ -802,20 +813,32 @@ the next GIF), 2 for bad usage or config.
 the device after a `daily` that succeeded, and of its back view when the
 collection has one, weighed as `sprite_colours.py` (above) says, and sends
 nothing; it exits 1 with no state, no readable front GIF, a config it cannot
-read or the colour tool failing, 2 for bad usage or config. A LaunchAgent
+read or the colour tool failing, 2 for bad usage or config. Its line can
+point to the GIF (The sprite pack, above). A LaunchAgent
 that runs it after each successful swap and hands the line to the keyboard
 is in zmk-vfx-lantern's README (The host: every morning).
 
-No line the sender logs names a GIF, the sprite, the name's length or a GIF's
-number: a number, or a rare length matched against the public list of names,
-names the subject. Lines still tell something of the GIF: the name's alphabet
-(the `name:` line, the device's report's `name=`) says whether the katakana
-name fit the HP bar, which holds five katakana, so with a complete CSV `ASCII`
-is a name of six or more, a length, and a run of such days can place the GIF;
-the pack's size (the `pack:`, `start` and `end answered:` lines, the erase
-time of `begin answered`, the report's `expected` and `received`) can name the
-GIF to someone who makes packs from the same collection. So keep the sender's
-lines out of anything public.
+No line the sender logs or prints names a GIF, the sprite, the name's length, a
+GIF's number or how many GIFs the rotation holds. A number, or a rare length
+matched against the public list of names, names the subject, and the count of
+an open range over a public collection gives the range's first number, the GIF
+of a run without a state. Lines still tell something of the GIF:
+
+- The name's alphabet (the `name:` line, the device's report's `name=`) says
+  whether the katakana name fit the HP bar, which holds five katakana. So with
+  a complete CSV `ASCII` is a name of six or more, a length, and a run of such
+  days can place the GIF.
+- With `back` in the config, whether the GIF has a back view (the `no back
+  view for this GIF` line, the `pack:` line's animations) puts it among the
+  numbers that have one or among the rest (above 649, some: The Mac route,
+  above).
+- The pack's size (the `pack:`, `start` and `end answered:` lines, the erase
+  time of `begin answered`, the report's `expected`, `received`, `erase_ms` and
+  `store_ms`) can name the GIF to someone who makes packs from the same
+  collection.
+
+So keep the sender's lines, the `colours` line among them, out of anything
+public.
 
 macOS asks once for Bluetooth; `package.sh` signs the app with a persistent
 self-signed identity when the login keychain has one (`chord-dev` by
