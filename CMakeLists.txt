@@ -19,7 +19,7 @@ endif()
 
 target_sources_ifdef(CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD app PRIVATE src/bootloader_on_1200_baud.c)
 target_sources_ifdef(CONFIG_BEACON_SCREEN_DUMP app PRIVATE src/screen_dump.c)
-target_sources_ifdef(CONFIG_BEACON_STATUS_BROADCAST app PRIVATE src/status_broadcaster.c)
+target_sources_ifdef(CONFIG_BEACON_STATUS_BROADCAST app PRIVATE src/status_broadcaster.c src/key_state.c)
 
 # The sprite GIF named by CONFIG_BEACON_SPRITE_GIF is converted at configure
 # time into a sprite pack (tools/sprite_pack.py, docs/sprite-pack.md) and
