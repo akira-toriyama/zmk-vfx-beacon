@@ -133,12 +133,13 @@ class Fields:
 
 
 def with_last_picture(data, rows, stream):
-    """data with its last picture `rows` rows from the top, inflated from stream."""
+    """data with its last picture the last `rows` rows, inflated from stream: a
+    byte more than they hold is past the canvas, where AddressSanitizer sees it."""
     at = Fields(data)
     entry = at.picture(at.pictures - 1)
     offset, = struct.unpack_from("<I", data, entry)
     data = data[:offset] + stream + b"\0" * (-(offset + len(stream)) % 4)
-    return poke(data, entry + 4, "HBB", len(stream), 0, rows)
+    return poke(data, entry + 4, "HBB", len(stream), at.height - rows, rows)
 
 
 # Deflate streams that zlib would not write, or not when asked.
@@ -198,6 +199,16 @@ ZERO, END, COPY = (0, -1), (2, -2), (3, -2)
 
 def zeros(distances, *fields):
     return dynamic([1] + [0] * 255 + [2, 2], distances, *fields)
+
+
+def repeated(distances, count):
+    """A row of the byte 0. Two codes of `count` bits write the list of lengths:
+    a length of 1, and a repeat of zeros, the last of which ends the list when
+    it has 11 distances."""
+    length, repeat = (0, -count), (1, -count)
+    return own_codes(257, distances, lambda symbol: count if symbol in (1, 18) else 0,
+                     length, repeat, (127, 7), repeat, (106, 7), length, repeat, (0, 7),
+                     *[ZERO] * 11, (1, -1))
 
 
 def write_cases():
@@ -307,18 +318,30 @@ def write_cases():
     differs(ZLIB_ERROR, "length code 286", picture(fixed((0xC6, -8), (0, -5), FIXED_END)))
     differs(ZLIB_ERROR, "distance code 30", picture(
         fixed(*fixed_copy(30), *fixed_literals(row[3:]), FIXED_END)))
-    differs(ZLIB_ERROR, "287 length codes", picture(dynamic([1] + [0] * 255 + [1] + [0] * 30, [0])))
-    differs(ZLIB_ERROR, "31 distance codes", picture(zeros([0] * 31)))
+    # From here a stream breaks one rule and is whole otherwise, wherever that
+    # can be, so that a reader without the rule accepts it.
+    differs(ZLIB_ERROR, "287 length codes", picture(
+        dynamic([1] + [0] * 255 + [1] + [0] * 30, [0], *[ZERO] * 11, (1, -1))))
+    differs(ZLIB_ERROR, "31 distance codes", picture(zeros([0] * 31, *[ZERO] * 11, END)))
     same(REFUSE, "a block cut in its codes", picture(bits((1, 1), (2, 2), (0, 5))))
+    # Its codes, once three lengths of 0 are read for the repeat: the byte 3 and the end.
     differs(ZLIB_ERROR, "a repeat with no length before it", picture(
-        own_codes(257, 1, lambda symbol: symbol in (0, 16), (1, -1), (0, 2))))
-    differs(ZLIB_ERROR, "a repeat past the last code", picture(
-        own_codes(257, 1, lambda symbol: symbol in (0, 18), *[(1, -1), (127, 7)] * 2)))
+        own_codes(257, 11, lambda symbol: {1: 1, 16: 2, 18: 2}.get(symbol, 0),
+                  (2, -2), (0, 2), (0, -1), (3, -2), (127, 7), (3, -2), (103, 7), (0, -1), (3, -2), (0, 7),
+                  *[(0, -1)] * 11, (1, -1))))
+    same(ACCEPT, "a repeat up to the last code", picture(repeated(11, 1)))
+    differs(ZLIB_ERROR, "a repeat past the last code", picture(repeated(1, 1)))
+    differs(ZLIB_ERROR, "two codes of two bits for the lengths", picture(repeated(11, 2)))
     differs(ZLIB_ERROR, "a lone code of one bit for the lengths", picture(
         own_codes(257, 1, lambda symbol: symbol == 0, *[(0, -1)] * 258)))
     differs(ZLIB_ERROR, "no code for the end", picture(dynamic([1] + [0] * 256 + [1], [0])))
-    differs(ZLIB_ERROR, "more codes than their lengths allow", picture(zeros([1, 1, 1])))
-    differs(ZLIB_ERROR, "two codes of two bits", picture(zeros([2, 2], *[ZERO] * 11, END)))
+    differs(ZLIB_ERROR, "more length codes than their bits allow", picture(
+        dynamic([1] + [0] * 255 + [1, 1], [0], *[ZERO] * 11, (1, -1))))
+    differs(ZLIB_ERROR, "more distance codes than their bits allow", picture(
+        zeros([1, 1, 1], *[ZERO] * 11, END)))
+    differs(ZLIB_ERROR, "two length codes of two bits", picture(
+        dynamic([2] + [0] * 255 + [2], [0], *[(0, -2)] * 11, (1, -2))))
+    differs(ZLIB_ERROR, "two distance codes of two bits", picture(zeros([2, 2], *[ZERO] * 11, END)))
     same(ACCEPT, "a lone distance code of one bit", picture(zeros([1], *[ZERO] * 8, COPY, (0, -1), END)))
     differs(ONE_CODE, "a lone distance code of two bits",
             picture(zeros([2], *[ZERO] * 8, COPY, (0, -2), END)))
