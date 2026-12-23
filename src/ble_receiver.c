@@ -9,15 +9,15 @@
  * reboot; at boot the room's pack comes back (sprite.c asks
  * beacon_receiver_stored_pack()). The device advertises connectably as
  * CONFIG_BT_DEVICE_NAME with the service's UUID, every ADV_INTERVAL. No
- * pairing and no encryption (the user's call, canon t-ky5n: a toy): anyone
- * in range can connect, write the room and read the report (struct report:
- * the name of the sprite shown and its source, the last transfer since boot
- * with the pack's size, the connection's parameters); nothing else (the
- * sender reads the report unpaired, so it stays readable). A transfer
- * that fails leaves the embedded pack, or no sprite, until the next one.
+ * pairing and no encryption: anyone in range can connect, write the room (at
+ * most ERASES_A_DAY times a day) and read the report (struct report: the name
+ * of the sprite shown and its source, the last transfer since boot with the
+ * pack's size, the connection's parameters); nothing else (the sender reads
+ * the report unpaired, so it stays readable). A transfer that fails leaves the
+ * embedded pack, or no sprite, until the next one.
  *
  * The service (UUIDs below; fields little-endian):
- * - control, write with response:
+ * - control, write with response (a write without response is ignored):
  *     0x01 BEGIN  u32 length  the pack's length. Freezes the sprite, erases
  *                             the room for it (a 4 KiB page takes about
  *                             0.22 s: 21 s for a full room, within ATT's 30 s
@@ -26,10 +26,17 @@
  *                             more than the room, and when the display work
  *                             queue did not freeze the sprite (not started
  *                             yet, or not in time): the sprite plays on.
+ *                             Rejected with Insufficient Resources (0x11)
+ *                             after ERASES_A_DAY accepted BEGINs in 24 hours;
+ *                             a reboot clears the count. Also rejected when
+ *                             the erase fails, which ends the transfer with
+ *                             RESULT_FLASH_ERROR in the report.
  *     0x02 COMMIT             writes the bytes received since the last
  *                             COMMIT, a page at most and a multiple of 4 (the
  *                             flash write block; else rejected), to flash.
  *                             The central sends no data until the response.
+ *                             Rejected when a write fails, which ends the
+ *                             transfer like a failed erase.
  *     0x03 END                commits the rest and, when the room holds the
  *                             pack BEGIN announced (length, header, CRC-32)
  *                             and the player opens it, shows it. The response
@@ -43,38 +50,44 @@
  *   handles in one readValue).
  * - data, write without response: the pack's bytes in order, any chunking
  *   that COMMITs at multiples of 4 bytes, at most a page between COMMITs.
- * A sender: connect; read the report until `interval` is 12 (15 ms: the
- * device asks the central for the shield's preferred parameters
- * CONFIG_BT_CONN_PARAM_UPDATE_TIMEOUT after the connection, and a Mac applies
- * them within about a second); BEGIN; for every page of the pack, write it
- * and COMMIT; END; read the report; disconnect. A pack takes about a tenth
- * of a second a KB from BEGIN to the picture, about half of it the erase.
+ * A sender: connect; read the report until `interval` is at most
+ * CONFIG_BT_PERIPHERAL_PREF_MAX_INT (the shield's 12 is 15 ms: the device asks
+ * the central for its preferred parameters CONFIG_BT_CONN_PARAM_UPDATE_TIMEOUT
+ * after the connection, and a Mac applies them within about a second), for a
+ * few seconds at most (a central may decline, and the device takes BEGIN at
+ * any interval: the wait only buys speed); BEGIN; for every page of the pack,
+ * write it and COMMIT; END; read the report; disconnect. The device
+ * disconnects a central that sends no BEGIN it accepts within LINK_IDLE_S of
+ * connecting or of the last transfer's end, or no END within LINK_TRANSFER_S
+ * of BEGIN. A pack takes about a tenth of a second a KB from BEGIN to the
+ * picture, about half of it the erase.
  *
  * - The erase and the flash writes run in the control callbacks, on the BT
  *   RX work queue, while the central waits for a response and sends
  *   nothing: a page written from the data callback, with more data
- *   arriving, hung the device (hardware 2026-10-05, twice; not diagnosed).
- *   The nRF flash driver takes its slots between radio events
- *   (SOC_FLASH_NRF_RADIO_SYNC_TICKER), and a page erase halts the CPU:
+ *   arriving, hung the device (not diagnosed). The nRF flash driver takes its
+ *   slots between radio events (SOC_FLASH_NRF_RADIO_SYNC_TICKER), and a page
+ *   erase halts the CPU:
  *   SOC_FLASH_NRF_PARTIAL_ERASE cuts it into 3 ms slices, without which an
  *   erase of more than about 46 pages (about 86 ms each) outlasts the 4 s
  *   supervision timeout.
  * - The observer's scan stops while a central is connected: continuous
- *   scanning reserves the whole radio timeline and starved a fresh 30 ms
- *   link once in 30 (hardware 2026-10-06). The status goes stale meanwhile;
- *   a transfer takes seconds, and the screen greys after a minute
+ *   scanning reserves the whole radio timeline and can starve a fresh link.
+ *   The status goes stale meanwhile: for a transfer's seconds, or LINK_IDLE_S
+ *   for a central that starts none; the screen greys after a minute
  *   (prospector_screen.c).
  * - BEGIN freezes the sprite on the display work queue before the erase, so
  *   no decode reads erased flash, and the last picture stays on the screen
  *   through the transfer; END shows the new pack on that queue, or falls back
- *   after a failure, and waits for it. Each wait is bounded (DISPLAY_WAIT_MS:
- *   a stalled display queue, say a screen dump the host stopped reading, must
- *   not hold the BT RX queue). A freeze or a show that has not started by then
- *   is taken back: run late, the freeze does nothing and the show falls back,
- *   so the screen agrees with the answer BEGIN or END gave. One that has
- *   started is waited for to its end, which nothing on that queue holds up.
- *   While an item is outstanding the next one is refused: BEGIN never erases
- *   under a sprite that may still be decoding.
+ *   after a failure, as a flash error in BEGIN or COMMIT does at once, and
+ *   waits for it. Each wait is bounded (DISPLAY_WAIT_MS: a stalled display
+ *   queue, say a screen dump the host stopped reading, must not hold the BT RX
+ *   queue). A freeze or a show that has not started by then is taken back: run
+ *   late, the freeze does nothing and the show falls back, so the screen agrees
+ *   with the answer BEGIN or END gave. One that has started is waited for to its
+ *   end, which nothing on that queue holds up. While an item is outstanding the
+ *   next one is refused: BEGIN never erases under a sprite that may still be
+ *   decoding.
  * - A disconnect during a transfer queues the fallback to the embedded pack,
  *   or no sprite, and does not wait for it: disconnected() runs on the system
  *   work queue, which the scan's restart and the advertising need, and which
@@ -86,7 +99,9 @@
  *   disconnected() runs on the system work queue, but only after the
  *   connection's last GATT callback has returned (the host queues it from the
  *   BT RX queue) and before the next connection (recycled(), which restarts
- *   the advertising, comes after it). recycled() touches none of the state.
+ *   the advertising, comes after it). recycled() touches none of the state,
+ *   and drop_link(), on the system work queue too, reads only current, which
+ *   disconnected() clears there.
  */
 
 #include <string.h>
@@ -94,6 +109,7 @@
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
+#include <zephyr/bluetooth/hci_types.h>
 #include <zephyr/bluetooth/uuid.h>
 #include <zephyr/drivers/flash.h>
 #include <zephyr/init.h>
@@ -141,6 +157,17 @@ static const struct bt_uuid_128 data_uuid = BT_UUID_INIT_128(RECEIVER_UUID(2));
  * start, so the slice runs past the end of its slot. */
 #define FLASH_WRITE_SIZE 256
 #define DISPLAY_WAIT_MS 1000
+/* Every BEGIN erases the room's first page, where a pack's header lies, blank
+ * or not, and any central may send one: the ration bounds that page's wear,
+ * and leaves room for a daily swap and a few by hand. */
+#define ERASES_A_DAY 8
+#define DAY_MS (24LL * 60 * 60 * MSEC_PER_SEC)
+/* A central that stays keeps the scan off and every other central out. Both
+ * limits lie above the sprite sender's own deadlines (Sender.swift's
+ * connectSeconds and transferSeconds), so that it gives up first and says why;
+ * LINK_IDLE_S lies under the minute after which the screen greys. */
+#define LINK_IDLE_S 30
+#define LINK_TRANSFER_S 150
 
 BUILD_ASSERT(ROOM_OFFSET % PAGE_SIZE == 0 && ROOM_SIZE % PAGE_SIZE == 0,
              "the sprite room is erased by the page (ble_receiver.c)");
@@ -200,6 +227,10 @@ static const struct device *const flash = FIXED_PARTITION_DEVICE(sprite_partitio
 static uint8_t page_buf[PAGE_SIZE];
 static size_t page_fill;
 static uint32_t stored;
+/* The uptimes from which the last ERASES_A_DAY erases no longer count, the
+ * oldest at erase_next. In RAM: a reboot clears them. */
+static int64_t erase_expiry[ERASES_A_DAY];
+static size_t erase_next;
 
 static const uint8_t *room(void) { return (const uint8_t *)(CONFIG_FLASH_BASE_ADDRESS + ROOM_OFFSET); }
 
@@ -351,6 +382,17 @@ static void start_adv(struct k_work *work) {
     k_work_schedule(&start_adv_work, K_MSEC(ADV_RETRY_MS));
 }
 
+/* Over LINK_IDLE_S or LINK_TRANSFER_S: disconnected() does the rest. */
+static void drop_link(struct k_work *work) {
+    ARG_UNUSED(work);
+
+    int err = bt_conn_disconnect(current, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+    LOG_WRN("the central stayed too long, disconnecting it (%d)", err);
+    ARG_UNUSED(err);
+}
+
+static K_WORK_DELAYABLE_DEFINE(drop_link_work, drop_link);
+
 static void fill_report(struct bt_conn *conn) {
     struct bt_conn_info info;
     const uint8_t *pack = beacon_sprite_pack();
@@ -389,6 +431,7 @@ static ssize_t read_control(struct bt_conn *conn, const struct bt_gatt_attr *att
 static void end_transfer(uint8_t result) {
     xfer.state = STATE_IDLE;
     xfer.result = result;
+    k_work_reschedule(&drop_link_work, K_SECONDS(LINK_IDLE_S));
 }
 
 /* The answer to a BEGIN or COMMIT whose flash work failed. */
@@ -407,10 +450,17 @@ static ssize_t begin(const uint8_t *in, uint16_t len) {
     if (expected == 0 || expected > ROOM_SIZE || xfer.state == STATE_RECEIVING) {
         return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
     }
+    if (k_uptime_get() < erase_expiry[erase_next]) {
+        LOG_WRN("begin refused: %d erases in 24 hours", ERASES_A_DAY);
+        return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);
+    }
     if (!on_display(&freeze_work)) {
         /* The sprite may still read the room: no erase under it. */
         return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
     }
+    k_work_reschedule(&drop_link_work, K_SECONDS(LINK_TRANSFER_S));
+    erase_expiry[erase_next] = k_uptime_get() + DAY_MS;
+    erase_next = (erase_next + 1) % ERASES_A_DAY;
     xfer.state = STATE_RECEIVING;
     xfer.result = RESULT_NONE;
     xfer.expected = expected;
@@ -518,6 +568,7 @@ static void connected(struct bt_conn *conn, uint8_t err) {
         return;
     }
     current = bt_conn_ref(conn);
+    k_work_reschedule(&drop_link_work, K_SECONDS(LINK_IDLE_S));
     /* Scheduled before any GATT traffic (header); the system work queue
      * stops the scan. */
     beacon_observer_scan_pause(true);
@@ -536,6 +587,8 @@ static void disconnected(struct bt_conn *conn, uint8_t reason) {
         /* No wait on this queue (header). */
         to_display(&fall_back_work);
     }
+    /* After end_transfer(), which arms it. */
+    k_work_cancel_delayable(&drop_link_work);
     beacon_observer_scan_pause(false);
 }
 
