@@ -29,7 +29,7 @@ start of the file:
 
   file     0 "SPK1"  4 u16 animations  6 u16 0  8 u32 total length
           12 u32 CRC-32 of [16, total)  16 char name[16] (UTF-8, NUL-padded)
-          32 u32 offset[animations], padded to a multiple of 4
+          32 u32 offset[animations]
   animation (at its offset, a multiple of 4)
            0 u16 width  2 u16 height  4 u8 bits per pixel (4 or 8)
            5 u8 colours (pixel values 1..colours; 0 is transparent)
@@ -184,7 +184,6 @@ def pack_animation(anim, base):
     palette = b"".join(bytes(rgb) for rgb in anim.palette)
     palette += b"\0" * (-len(palette) % 4)
     tables = 16 + len(palette) + 8 * npic + 4 * nfr
-    tables += -tables % 4
 
     streams = []
     entries = []
@@ -206,7 +205,7 @@ def pack_animation(anim, base):
     head = struct.pack("<HHBBHHHI", W, H, bpp, ncol, npic, nfr, stride, 0)
     frames = b"".join(struct.pack("<HH", pic, play_delay(delay)) for pic, delay in anim.order)
     body = head + palette + b"".join(entries) + frames
-    body += b"\0" * (tables - len(body))
+    assert len(body) == tables
     info = {"width": W, "height": H, "bpp": bpp, "colours": ncol, "pictures": npic,
             "frames": nfr, "stride": stride, "bytes": tables + sum(map(len, streams))}
     return body + b"".join(streams), info
@@ -219,12 +218,10 @@ def pack(gifs, name=""):
     check_name(name)
     anims = [crop(gifpics.animation(g)) for g in gifs]
     n = len(anims)
-    first = HEADER + 4 * n
-    first += -first % 4
     parts = []
     infos = []
     offsets = []
-    pos = first
+    pos = HEADER + 4 * n
     for anim in anims:
         offsets.append(pos)
         part, info = pack_animation(anim, pos)
@@ -235,7 +232,6 @@ def pack(gifs, name=""):
     total = pos
     rest = name.encode("utf-8").ljust(16, b"\0")
     rest += b"".join(struct.pack("<I", o) for o in offsets)
-    rest += b"\0" * (first - HEADER - 4 * n)
     rest += b"".join(parts)
     head = MAGIC + struct.pack("<HHII", n, 0, total, zlib.crc32(rest))
     out = head + rest
