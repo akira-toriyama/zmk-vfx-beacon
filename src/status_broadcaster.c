@@ -71,18 +71,18 @@
  *   its halves' keys as for its own), and kicks the tick, so the new count is
  *   on air at the next advertising event, at most one interval (plus the
  *   controller's random delay of up to 10 ms) after the press instead of up
- *   to two. This
- *   listener is linked before ZMK's own (a module's sources precede
- *   app/ in zmk.map, checked 2026-09-29), so it sees a press before a hold-tap
- *   or a combo captures or consumes it; combo.c release_pressed_keys()
- *   re-raises the second and later captured presses from the first listener
- *   (ZMK_EVENT_RAISE), which key_state_press() does not count again
- *   (the timestamp is stamped once where the press arises, physical_layouts.c
- *   for the device's own keys and split/central.c for a half's, and copied
- *   on every re-raise). A press during the tick's own set_data queues one more run (a
- *   running work item may be resubmitted, zephyr kernel/work.c
- *   submit_to_queue_locked()). Until the set advertises the kick is skipped:
- *   creating the set must not overlap ZMK's first bt_le_adv_start() (above),
+ *   to two. This listener is linked before ZMK's own (a module's sources
+ *   precede app/ in zmk.map), so it sees a press before a hold-tap or a combo
+ *   captures or consumes it. combo.c release_pressed_keys() raises the second
+ *   and later captured presses again from the first listener
+ *   (ZMK_EVENT_RAISE), as many as the keymap's largest combo has keys, and
+ *   again when it had captured them again. key_state_press() tells them by
+ *   their timestamps: ZMK stamps a press once, as it raises it on the system
+ *   work queue (physical_layouts.c for the device's own keys, split/central.c
+ *   for a half's), and a press raised again keeps its stamp. A press during
+ *   the tick's own set_data queues one more run (a running work item may be
+ *   resubmitted, zephyr kernel/work.c submit_to_queue_locked()). Until the set
+ *   advertises the kick is skipped: the set is created from the commit (above),
  *   and a failed start retries at RETRY_MS, not at typing rate.
  * - Modifiers: the modifier keys of zmk_keycode_state_changed (a modifier
  *   key, a mod-tap's hold, a sticky key, and the explicit LS(LCTRL) kind;
@@ -102,6 +102,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
@@ -111,6 +112,7 @@
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/events/position_state_changed.h>
 #include <zmk/keys.h>
+#include <zmk/matrix.h>
 
 #include "key_state.h"
 #include "status_payload.h"
@@ -156,9 +158,18 @@ static atomic_t keystrokes;
 /* Set once the set advertises: from then on a press may kick the tick. */
 static atomic_t advertising;
 
-/* Which presses count and which modifiers show. Every position and keycode
- * event and the confirm timer run on the system work queue, so no lock. */
-static struct key_state keys;
+static uint8_t newest_positions[KEY_STATE_POSITION_BYTES(ZMK_KEYMAP_LEN)];
+/* Which presses count and which modifiers show. The keycode events and the
+ * confirm timer are taken to run on the system work queue, so the modifiers
+ * have no lock. */
+static struct key_state keys = {
+    .newest_positions = newest_positions,
+    .position_count = ZMK_KEYMAP_LEN,
+};
+/* For key_state_press(): new presses come on the system work queue, but a combo
+ * can raise one again on Zephyr's input thread, if a hold-tap that an input
+ * processor pressed had held it back (read from ZMK's code). */
+static struct k_spinlock press_lock;
 /* keys.mods for the tick, which runs on bcast_q. */
 static atomic_t mods_confirmed;
 static atomic_t mods_latched;
@@ -374,6 +385,13 @@ static int peripheral_byte(uint8_t source) {
 }
 #endif
 
+static bool press_counts(const struct zmk_position_state_changed *pos) {
+    k_spinlock_key_t key = k_spin_lock(&press_lock);
+    const bool counts = key_state_press(&keys, pos->position, pos->timestamp);
+    k_spin_unlock(&press_lock, key);
+    return counts;
+}
+
 static int event_listener(const zmk_event_t *eh) {
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
@@ -404,7 +422,7 @@ static int event_listener(const zmk_event_t *eh) {
 #endif
 
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
-    if (pos != NULL && pos->state && key_state_press(&keys, pos->position, pos->timestamp)) {
+    if (pos != NULL && pos->state && press_counts(pos)) {
         atomic_inc(&keystrokes);
         kick(K_NO_WAIT);
     }

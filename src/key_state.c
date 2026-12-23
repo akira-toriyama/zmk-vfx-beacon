@@ -5,26 +5,34 @@
  *
  * key_state.h.
  *
- * - Presses: a press that ZMK raises again (status_broadcaster.c,
- *   "Keystrokes") keeps its position and its timestamp, so the last
- *   KEY_STATE_SEEN_PRESSES counted are remembered by the two.
+ * - Presses: ZMK raises some presses again, with the position and the
+ *   timestamp they had (status_broadcaster.c, "Keystrokes"). New presses come
+ *   in the order of their timestamps. So a press older than the newest one
+ *   counted is one raised again, however many came between, and so is a press
+ *   in the newest one's millisecond at a position already counted in it. Two
+ *   presses of one key in the same millisecond (a link stall delivering press,
+ *   release, press together) count once.
  * - Modifiers: one shows once confirmed as held: pressed for MOD_CONFIRM_MS,
  *   or another, non-modifier keycode pressed meanwhile. The second is the
  *   hold-tap's interrupt: it decides before it lets the captured key through,
- *   so the keycode order tells; the first stands for its timer:
- *   MOD_CONFIRM_MS is ZMK's default tapping term and canon's thumbs' (canon
- *   config/imprint.keymap: hold-preferred mod-taps with hold-while-undecided,
- *   which press the modifier at key down and release it again when the key
- *   turns out a tap), never read from the keymap. A tap on such a thumb thus
- *   never shows, and a lone modifier shows MOD_CONFIRM_MS late; a mod-tap
- *   without hold-while-undecided presses its modifier only at the hold
- *   decision, so held alone it shows MOD_CONFIRM_MS after that, and at once
- *   when another key decides the hold (that key's keycode follows it).
+ *   so the keycode order tells; the first stands for its timer. A lone
+ *   modifier thus shows MOD_CONFIRM_MS late. A mod-tap depends on when its
+ *   options have ZMK press the modifier (behavior_hold_tap.c):
+ *   - By default at the hold decision, so a tap never shows. Held alone it
+ *     shows MOD_CONFIRM_MS after the decision, and at once when another key
+ *     decides the hold (that key's keycode follows it).
+ *   - hold-while-undecided: at key down, and released again when the key turns
+ *     out a tap. A tap shows only when it stayed undecided for MOD_CONFIRM_MS,
+ *     which takes a longer tapping term than that.
+ *   - hold-while-undecided-linger with it: the tap's own keycode goes down
+ *     before the modifier comes up, and confirms it, so every tap shows.
  * - Latch: a confirmed modifier shows for MOD_LATCH_MS from its confirmation
  *   even when released sooner, because a set_data before the next advertising
  *   event replaces the one before it (status_broadcaster.c): a short
  *   Shift+letter would otherwise never go on air.
  */
+
+#include <string.h>
 
 #include "key_state.h"
 
@@ -35,19 +43,25 @@
  * a margin, so that a confirmed modifier goes on air at least once. */
 #define MOD_LATCH_MS 250
 
-/* Combos capture a few presses at most, even with an undecided hold-tap
- * holding some back first (canon: 2-key combos). The timestamp is a
- * millisecond: two presses of one key in the same millisecond (a link stall
- * delivering press, release, press together) count once. */
 bool key_state_press(struct key_state *keys, uint32_t position, int64_t timestamp) {
-    for (unsigned int i = 0; i < KEY_STATE_SEEN_PRESSES; i++) {
-        if (keys->seen[i].timestamp == timestamp && keys->seen[i].position == position) {
-            return false;
-        }
+    if (timestamp < keys->newest_press) {
+        return false;
     }
-    keys->seen[keys->seen_next].position = position;
-    keys->seen[keys->seen_next].timestamp = timestamp;
-    keys->seen_next = (keys->seen_next + 1) % KEY_STATE_SEEN_PRESSES;
+    if (timestamp > keys->newest_press) {
+        keys->newest_press = timestamp;
+        memset(keys->newest_positions, 0, KEY_STATE_POSITION_BYTES(keys->position_count));
+    }
+    if (position >= keys->position_count) {
+        return true;
+    }
+
+    uint8_t *byte = &keys->newest_positions[position / 8];
+    const uint8_t bit = (uint8_t)(1u << (position % 8));
+
+    if (*byte & bit) {
+        return false;
+    }
+    *byte |= bit;
     return true;
 }
 

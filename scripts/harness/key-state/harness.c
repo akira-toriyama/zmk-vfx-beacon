@@ -24,6 +24,7 @@
 #define LSHIFT 0x02
 #define LALT 0x04
 #define LETTER 0 /* any keycode that is no modifier */
+#define POSITIONS 30
 
 struct payload {
     int at;
@@ -44,6 +45,7 @@ static struct {
     struct payload shown[32]; /* every payload that differs from the last */
     size_t count;
 } sim;
+static uint8_t newest_positions[KEY_STATE_POSITION_BYTES(POSITIONS)];
 static int sequences;
 static int failures;
 
@@ -91,6 +93,9 @@ static void until(int at) {
 /* A sequence starts at boot, unless sim.start is set after this. */
 static void begin(const char *name) {
     memset(&sim, 0, sizeof(sim));
+    memset(newest_positions, 0, sizeof(newest_positions));
+    sim.keys.newest_positions = newest_positions;
+    sim.keys.position_count = POSITIONS;
     sim.name = name;
     sim.confirm_at = -1;
 }
@@ -162,15 +167,38 @@ static void presses(void) {
     raise_press(1050, 11, 1010);
     SHOWS({1000, 0, 1}, {1010, 0, 2});
 
-    begin("eight presses, all raised again");
-    for (int i = 0; i < 8; i++) {
+    begin("twelve keys of a larger combo that did not come, raised again in every pass but the first");
+    for (int i = 0; i < 12; i++) {
         press(1000 + i, 10 + (uint32_t)i);
     }
-    for (int i = 0; i < 8; i++) {
-        raise_press(1050, 10 + (uint32_t)i, 1000 + i);
+    for (int pass = 1; pass < 12; pass++) {
+        for (int i = pass; i < 12; i++) {
+            raise_press(1050 + pass, 10 + (uint32_t)i, 1000 + i);
+        }
     }
     SHOWS({1000, 0, 1}, {1001, 0, 2}, {1002, 0, 3}, {1003, 0, 4}, {1004, 0, 5}, {1005, 0, 6},
-          {1006, 0, 7}, {1007, 0, 8});
+          {1006, 0, 7}, {1007, 0, 8}, {1008, 0, 9}, {1009, 0, 10}, {1010, 0, 11}, {1011, 0, 12});
+
+    begin("a press that a hold-tap and a combo held back: raised again after eight newer ones");
+    for (int i = 0; i < 9; i++) {
+        press(1000 + 10 * i, 10 + (uint32_t)i);
+    }
+    raise_press(1100, 10, 1000);
+    SHOWS({1000, 0, 1}, {1010, 0, 2}, {1020, 0, 3}, {1030, 0, 4}, {1040, 0, 5}, {1050, 0, 6},
+          {1060, 0, 7}, {1070, 0, 8}, {1080, 0, 9});
+
+    begin("two keys in the same millisecond, both raised again, and one pressed once more");
+    press(1500, 11);
+    press(1500, 12);
+    raise_press(1550, 11, 1500);
+    raise_press(1550, 12, 1500);
+    press(1600, 11);
+    SHOWS({1500, 0, 2}, {1600, 0, 3});
+
+    begin("the keymap's last position, and one past it");
+    press(1000, POSITIONS - 1);
+    press(1010, POSITIONS + 100);
+    SHOWS({1000, 0, 1}, {1010, 0, 2});
 
     begin("one key pressed twice, and two keys in the same millisecond");
     press(1000, 10);
