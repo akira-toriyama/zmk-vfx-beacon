@@ -226,7 +226,7 @@ config BEACON_HP_BAR_NAME_ROW
 
 config BEACON_STATUS_BROADCAST
     bool "Broadcast the keyboard's status on a second advertising set"
-    depends on (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL) && BT && SETTINGS
+    depends on (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL) && ZMK_BLE && SETTINGS
     select BT_EXT_ADV
     help
       On the device that runs the keyboard's keymap (a keyboard that is not
@@ -239,11 +239,14 @@ config BEACON_STATUS_BROADCAST
       The Prospector Dongle's observer (BEACON_SCREEN) reads it, and so can
       anyone in range: the payload is plaintext, and it tells how much is
       typed in each 200 ms and which modifiers are held, never which keys
-      (README, "The status advertisement").
+      (README, "The status advertisement"). It needs ZMK's own Bluetooth,
+      CONFIG_ZMK_BLE, the default on a wireless board: nothing else brings
+      Bluetooth up on a keyboard.
 
-      The consumer's config must also set CONFIG_BT_EXT_ADV_MAX_ADV_SET=2:
-      with BT_EXT_ADV the host takes ZMK's legacy advertising from the same
-      pool of sets, and the build fails on a pool of 1. BT_EXT_ADV costs
+      It raises the default of BT_EXT_ADV_MAX_ADV_SET to 2: with BT_EXT_ADV
+      the host takes ZMK's own advertising from the same pool of sets, and the
+      build stops on a pool below 2, which only a conf can set. A config with
+      another advertising set of its own sets the total. BT_EXT_ADV costs
       about 34 KB of flash and 11 KB of RAM on nRF52840 and switches the host
       to the extended HCI commands. With it a split central's scan for its
       halves is an extended scan, and ZMK's Zephyr fork lacks upstream
@@ -252,7 +255,7 @@ config BEACON_STATUS_BROADCAST
       seen).
 
       The batteries need ZMK's CONFIG_ZMK_BATTERY_REPORTING, on by default
-      with Bluetooth: without it the broadcaster builds and every battery
+      with ZMK_BLE: without it the broadcaster builds and every battery
       byte stays 0. A split central's peripherals need
       CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING=y as well: the
       broadcaster reads ZMK's peripheral battery events, which a central
@@ -260,9 +263,14 @@ config BEACON_STATUS_BROADCAST
       stay 0, and behind a dongle, which sends none of its own, the screen
       shows --/100. Neither selected nor asserted: the key presses and the
       modifiers work without it, and on stock ZMK the option carries an
-      unchecked write at the disconnect of a Bluetooth host (zmk#3522, its
-      fix zmk#3556 open), which a central that takes such hosts may choose
-      to avoid.
+      unchecked write at the disconnect of a Bluetooth host (zmk#3522). Leave
+      it off on a central that a host connects to over Bluetooth until the
+      fix, zmk#3556, is in the ZMK you build.
+
+# The pool holds the broadcaster's set and the one ZMK's own advertising takes
+# (the option's help).
+configdefault BT_EXT_ADV_MAX_ADV_SET
+    default 2 if BEACON_STATUS_BROADCAST
 
 choice BEACON_OWN_BATTERY
     prompt "The battery byte that carries this device's own battery"
