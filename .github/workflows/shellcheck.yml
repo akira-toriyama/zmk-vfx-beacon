@@ -1,7 +1,6 @@
 name: ShellCheck
 
-# Static check of the shell scripts (scripts/build.sh). shellcheck ships with
-# the GitHub Ubuntu runner, so there is nothing to install.
+# Lints every tracked shell script with the shellcheck the Ubuntu runner ships.
 on:
   # push only on main: a PR branch is checked once, through pull_request.
   push:
@@ -23,6 +22,7 @@ permissions:
 jobs:
   shellcheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
