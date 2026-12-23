@@ -30,79 +30,32 @@ import SpriteSenderCore
 @main
 enum Main {
     static let version = "0.1.0"
-    static let usage = """
-        usage: sprite-sender daily --config <sender.json> [--dry-run]
-               sprite-sender send <pack.spk>
-               sprite-sender report
-               sprite-sender colours --config <sender.json> [--count N]
-               sprite-sender --help | --version
-        """
 
     static func main() {
-        var args = Array(CommandLine.arguments.dropFirst())
-        if args.contains("--help") || args.contains("-h") {
-            print(usage)
-            Exit.ok()
+        let command: Command
+        do {
+            command = try Command(Array(CommandLine.arguments.dropFirst()))
+        } catch {
+            Exit.usage(error.description)
         }
-        if args.contains("--version") || args.contains("-V") {
+        switch command {
+        case .help:
+            print(Command.usage)
+            Exit.ok()
+        case .version:
             print("sprite-sender \(version)")
             Exit.ok()
-        }
-        guard let verb = args.first else { Exit.usage(usage) }
-        args.removeFirst()
-        switch verb {
-        case "daily":
-            var config: String?
-            var dryRun = false
-            var i = 0
-            while i < args.count {
-                switch args[i] {
-                case "--config":
-                    guard i + 1 < args.count else { Exit.usage("--config needs a path") }
-                    config = args[i + 1]
-                    i += 2
-                case "--dry-run":
-                    dryRun = true
-                    i += 1
-                default:
-                    Exit.usage("unknown argument '\(args[i])'\n\(usage)")
-                }
-            }
-            guard let config else { Exit.usage("daily needs --config <sender.json>") }
+        case .daily(let config, let dryRun):
             daily(configPath: config, dryRun: dryRun)
-        case "send":
-            guard args.count == 1 else { Exit.usage("send takes one pack\n\(usage)") }
-            guard let pack = FileManager.default.contents(atPath: args[0]), !pack.isEmpty else {
+        case .send(let path):
+            guard let pack = FileManager.default.contents(atPath: path), !pack.isEmpty else {
                 Exit.usage("cannot read the pack")
             }
             Sender(payload: pack).run()
-        case "report":
-            guard args.isEmpty else { Exit.usage("report takes no argument\n\(usage)") }
+        case .report:
             Sender(payload: nil).run()
-        case "colours":
-            var config: String?
-            var count: Int?
-            var i = 0
-            while i < args.count {
-                switch args[i] {
-                case "--config":
-                    guard i + 1 < args.count else { Exit.usage("--config needs a path") }
-                    config = args[i + 1]
-                    i += 2
-                case "--count":
-                    guard i + 1 < args.count, let n = Int(args[i + 1]), n >= 1 else {
-                        Exit.usage("--count takes a whole number from 1")
-                    }
-                    count = n
-                    i += 2
-                default:
-                    Exit.usage("unknown argument '\(args[i])'\n\(usage)")
-                }
-            }
-            guard let config else { Exit.usage("colours needs --config <sender.json>") }
+        case .colours(let config, let count):
             colours(configPath: config, count: count)
-        default:
-            Exit.usage("unknown command '\(verb)'\n\(usage)")
         }
     }
 
