@@ -8,20 +8,19 @@ pokemon_species_id, local_language_id, name, genus; languages.csv: 1 is
 ja-Hrkt, the katakana names, 9 is en) and prints the one name the HP bar shows
 for species <n> (sprite_name, composed, NFC): the sprite sender runs this each
 day (tools/sprite-sender, Main.spriteName), and sprite_fetch.py for a build on
-GitHub Actions. --lang ja (the default) is the user's rule: the katakana name
-when the bar shows it, else the English one; --lang en is the English name
-alone. An English name is folded into the bar's ASCII first (fold_english:
-the gender signs and the typographic apostrophe), nothing else is. The line
-is empty when the CSV has no such name: the caller then names the sprite
-after its number.
+GitHub Actions. --lang ja (the default) gives the katakana name when the bar
+shows it, else the English one; --lang en the English name alone. An English
+name is folded into the bar's ASCII first (fold_english: the gender signs and
+the typographic apostrophe), nothing else is. The line is empty when the CSV
+has no such name: the caller then names the sprite after its number.
 
 The rule lives here so that every route to a sprite shares it: the sender has
-none of its own. canon's assets/sprite-name.py copies it for a local build
-(it runs before zmk-vfx-beacon's pin is checked out): change the two together.
+none of its own, and a build script outside this repository can import
+read_names, sprite_name and DictionaryError.
 
-The output names a species, which the user's collection is made of: it is for
-the sender's pipe, never for a log, a commit or a doc. No message carries a
-value of the CSV, not even a number.
+The output names a species, the sprite's subject: it is for the caller's pipe,
+never for a log, a commit or a doc. No message carries a value of the CSV, not
+even a number.
 
 Standard library only (macOS /usr/bin/python3, 3.9). stdout is UTF-8 whatever
 the locale: launchd gives its jobs none. Exit 0; 2 for a CSV without the
@@ -82,11 +81,9 @@ LANGUAGES = {"ja": ("ja", "en"), "en": ("en",)}  # --lang: the names tried, in o
 def fold_english(name):
     """The English name in the HP bar's ASCII where the collection's names need
     it, and nowhere else: a gender sign at the end becomes a space and F or M,
-    a typographic apostrophe (U+2019) the ASCII one. These three were the
-    user's whole table of hand-written ASCII names (canon t-c03v); a name
-    outside ASCII after them (an accent) gives none, like a katakana name the
-    font lacks: no name is cut or transliterated, a cut name would be another
-    name."""
+    a typographic apostrophe (U+2019) the ASCII one. A name outside ASCII after
+    them (an accent) gives none, like a katakana name the font lacks: no name is
+    cut or transliterated, a cut name would be another name."""
     if name.endswith("\u2640"):
         name = name[:-1] + " F"
     elif name.endswith("\u2642"):
@@ -96,10 +93,9 @@ def fold_english(name):
 
 def sprite_name(species, lang="ja"):
     """The name the HP bar shows for one species of read_names, or None: with
-    lang "ja" the user's rule (canon t-rq9h), its katakana name when the bar
-    can show it, else its English one, whole or not at all; with "en" the
-    English one alone. The English name is folded first (fold_english), the
-    katakana one never."""
+    lang "ja" its katakana name when the bar can show it, else its English one,
+    whole or not at all; with "en" the English one alone. The English name is
+    folded first (fold_english), the katakana one never."""
     for language in LANGUAGES[lang]:
         name = species.get(language)
         if name is None:
