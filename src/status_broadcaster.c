@@ -401,7 +401,11 @@ static uint8_t event_mods(const struct zmk_keycode_state_changed *ev) {
  * report does not have it: the sticky keys' listener, which presses a lazy one's
  * modifier, comes before hid_listener.c, which fills the report. The events
  * alone do not tell. A tap-dance that the next key's press decides presses its
- * letter with that press's timestamp, just before that key's own keycode. */
+ * letter with that press's timestamp, just before that key's own keycode.
+ * The report misleads in two cases (read from ZMK's code). It has a letter that
+ * another key already holds, so that letter's lazy modifier waits its 0.2 s. It
+ * can lack a letter still held (no free slot, or cleared as the output changes),
+ * so a modifier pressed then shows at once. */
 static struct key_state_due keycode_changed(const struct zmk_keycode_state_changed *ev) {
     const uint8_t mods = event_mods(ev);
     const bool for_letter = mods != 0 && ev->state && letter != 0 && !zmk_hid_is_pressed(letter);
