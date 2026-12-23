@@ -127,15 +127,17 @@ static const struct bt_uuid_128 control_uuid = BT_UUID_INIT_128(RECEIVER_UUID(1)
 static const struct bt_uuid_128 data_uuid = BT_UUID_INIT_128(RECEIVER_UUID(2));
 
 /* 1022.5 ms, one of the intervals Apple's accessory guidelines list for a
- * central to find a device at. The user's pick (about a second, canon
- * t-ky5n): a daily swap needs no faster discovery. */
+ * central to find a device at: a daily swap needs no faster discovery. */
 #define ADV_INTERVAL 0x0664
 #define ADV_RETRY_MS 1000
 #define REPORT_VERSION 1
 #define ROOM_OFFSET FIXED_PARTITION_OFFSET(sprite_partition)
 #define ROOM_SIZE FIXED_PARTITION_SIZE(sprite_partition)
 #define PAGE_SIZE 4096
-/* One flash slot a call. */
+/* A call that ends inside one of the driver's radio-synced slots: 64 words take
+ * about 3 ms of its 7.5, after 1.7 for the radio to stop. The driver slices a
+ * longer write itself, but times each slice's 7.5 ms from the slice's own
+ * start, so the slice runs past the end of its slot. */
 #define FLASH_WRITE_SIZE 256
 #define DISPLAY_WAIT_MS 1000
 
@@ -187,8 +189,7 @@ static struct bt_conn *current;
 static struct report xfer = {.version = REPORT_VERSION};
 
 static const struct device *const flash = FIXED_PARTITION_DEVICE(sprite_partition);
-/* Word-aligned, as the nRF flash driver wants its writes. */
-static uint32_t page_buf[PAGE_SIZE / sizeof(uint32_t)];
+static uint8_t page_buf[PAGE_SIZE];
 static size_t page_fill;
 static uint32_t stored;
 
@@ -482,7 +483,7 @@ static ssize_t write_data(struct bt_conn *conn, const struct bt_gatt_attr *attr,
         page_fill + len > PAGE_SIZE) {
         return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
     }
-    memcpy((uint8_t *)page_buf + page_fill, buf, len);
+    memcpy(page_buf + page_fill, buf, len);
     page_fill += len;
     xfer.received += len;
     return len;
