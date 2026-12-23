@@ -70,8 +70,10 @@ jobs:
           # Build-only: west and the build write locally, never push.
           persist-credentials: false
 
-      # The summary line names the commits this job builds. From a green run it
-      # is a pair that a config can pin when a later ZMK main breaks its build.
+      # The summary line names the commits this job builds. From a green run on
+      # main it is a pair that a config can pin when a later ZMK main breaks its
+      # build; a pull request's run names GitHub's test merge, not a commit of
+      # main.
       - name: West init + update (ZMK @ main)
         run: |
           set -euo pipefail
