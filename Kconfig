@@ -462,7 +462,8 @@ config BEACON_LOG_INF
     bool
     default y if LOG && BEACON_LOG_LEVEL >= 3
     help
-      Set when the module's log level lets its INF lines through: the lines
-      that come every minute, and the counting for them, are built only then.
+      Set when the module's log level lets its INF lines through. The lines
+      that come every minute are built only then; some of the counters behind
+      them count in every build.
 
 endmenu
