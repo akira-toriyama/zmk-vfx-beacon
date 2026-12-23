@@ -148,7 +148,7 @@ within() {
   done
 }
 
-ws_in_use() {
+ws_has_dirs() {
   local d
   for d in "${WS_DIRS[@]}"; do
     if [ -e "$WS/$d" ]; then return 0; fi
@@ -169,7 +169,7 @@ check_ws() {
   for d in "${WS_DIRS[@]}"; do
     if within "$REPO" "$WS/$d"; then die 2 "this repository lies inside the workspace's $d/, which a run rewrites: set another ZMK_WS"; fi
   done
-  if ws_in_use && { [ ! -d "$WS/ws" ] || [ ! -d "$WS/module" ]; }; then
+  if ws_has_dirs && { [ ! -d "$WS/ws" ] || [ ! -d "$WS/module" ]; }; then
     die 2 "$WS holds one of ${WS_DIRS[*]} but not both ws and module: no workspace of this script, which deletes those. Move them away or set another ZMK_WS"
   fi
 }
@@ -192,7 +192,7 @@ lock_workspace() {
 
 clean_workspace() {
   local d
-  if ! ws_in_use; then
+  if ! ws_has_dirs; then
     echo "no workspace at $WS"
     return
   fi
