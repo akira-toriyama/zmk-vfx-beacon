@@ -131,6 +131,7 @@ static const struct bt_uuid_128 data_uuid = BT_UUID_INIT_128(RECEIVER_UUID(2));
 #define ADV_INTERVAL 0x0664
 #define ADV_RETRY_MS 1000
 #define REPORT_VERSION 1
+#define ROOM_MEM DT_MEM_FROM_FIXED_PARTITION(DT_NODELABEL(sprite_partition))
 #define ROOM_OFFSET FIXED_PARTITION_OFFSET(sprite_partition)
 #define ROOM_SIZE FIXED_PARTITION_SIZE(sprite_partition)
 #define PAGE_SIZE 4096
@@ -143,6 +144,13 @@ static const struct bt_uuid_128 data_uuid = BT_UUID_INIT_128(RECEIVER_UUID(2));
 
 BUILD_ASSERT(ROOM_OFFSET % PAGE_SIZE == 0 && ROOM_SIZE % PAGE_SIZE == 0,
              "the sprite room is erased by the page (ble_receiver.c)");
+/* room() reads at CONFIG_FLASH_BASE_ADDRESS, where only the chosen zephyr,flash
+ * is mapped. The partition's memory node: DT_MTD_FROM_FIXED_PARTITION() is the
+ * flash controller. An external chip's partition has none, and DT_SAME_NODE()
+ * does not compile on an invalid node. */
+BUILD_ASSERT(COND_CODE_1(DT_NODE_EXISTS(ROOM_MEM),
+                         (DT_SAME_NODE(ROOM_MEM, DT_CHOSEN(zephyr_flash))), (0)),
+             "sprite_partition must lie in the SoC's own flash: the player reads it in place (ble_receiver.c)");
 
 enum { OP_BEGIN = 0x01, OP_COMMIT = 0x02, OP_END = 0x03 };
 enum { STATE_IDLE = 0, STATE_RECEIVING = 1 };
@@ -193,7 +201,6 @@ static uint8_t page_buf[PAGE_SIZE];
 static size_t page_fill;
 static uint32_t stored;
 
-/* The internal flash is mapped at its offsets. */
 static const uint8_t *room(void) { return (const uint8_t *)(CONFIG_FLASH_BASE_ADDRESS + ROOM_OFFSET); }
 
 const uint8_t *beacon_receiver_stored_pack(size_t *avail) {
