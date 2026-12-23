@@ -349,7 +349,6 @@ static void drop_link(struct k_work *work) {
 
     int err = bt_conn_disconnect(current, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
     LOG_WRN("the central stayed too long, disconnecting it (%d)", err);
-    ARG_UNUSED(err);
 }
 
 static K_WORK_DELAYABLE_DEFINE(drop_link_work, drop_link);
