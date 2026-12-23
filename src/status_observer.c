@@ -20,9 +20,13 @@
  * - No duplicate filter: every BT_LE_SCAN_* helper sets FILTER_DUPLICATE, and
  *   the controller then reports each address and PDU type once, so later
  *   payload changes would never arrive. The parameters are spelled out here.
- * - The scan callback runs on the cooperative BT RX work queue (1200-byte
- *   stack without BT_SETTINGS): parse, copy under the spinlock, return. No
+ * - The scan callback runs on the cooperative BT RX work queue, whose stack
+ *   (BT_RX_STACK_SIZE) is small: parse, copy under the spinlock, return. No
  *   logging and no LVGL there.
+ * - The scan starts and stops on the system work queue: a few synchronous HCI
+ *   commands a connection, as ZMK's own advertising sends them there. The
+ *   broadcaster has a queue of its own for one with every key press
+ *   (status_broadcaster.c).
  * - Version filter: a payload counts only with this build's version byte at
  *   this build's length, so across a layout change the screen shows "no data"
  *   rather than wrong numbers.

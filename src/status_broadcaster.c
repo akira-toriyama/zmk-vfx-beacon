@@ -17,7 +17,8 @@
  *
  * - CONFIG_BT_EXT_ADV: the host then shares one pool of
  *   CONFIG_BT_EXT_ADV_MAX_ADV_SET sets between ZMK's legacy bt_le_adv_start()
- *   and bt_le_ext_adv_create(); the consumer sets the pool to 2. The legacy
+ *   and bt_le_ext_adv_create(): one each, the default that Kconfig gives the
+ *   pool, and one more for each set that another module creates. The legacy
  *   API keeps working (the host translates it to the extended HCI commands)
  *   but for one call of ZMK's, the next point.
  * - ZMK's advertising after a connection: a connection ends ZMK's set, and
@@ -131,7 +132,8 @@
 LOG_MODULE_REGISTER(beacon_broadcaster, LOG_LEVEL_INF);
 
 BUILD_ASSERT(CONFIG_BT_EXT_ADV_MAX_ADV_SET >= 2,
-             "CONFIG_BT_EXT_ADV_MAX_ADV_SET must be 2: ZMK's own advertising takes one set");
+             "CONFIG_BT_EXT_ADV_MAX_ADV_SET must be at least 2: ZMK's own advertising "
+             "takes one set and the broadcaster another");
 
 #define RETRY_MS 500
 #define LOG_PERIOD_MS 60000
@@ -158,7 +160,7 @@ static const struct bt_le_adv_param adv_param =
     BT_LE_ADV_PARAM_INIT(BT_LE_ADV_OPT_NONE, BT_GAP_MS_TO_ADV_INTERVAL(BEACON_PAYLOAD_INTERVAL_MS),
                          BT_GAP_MS_TO_ADV_INTERVAL(BEACON_PAYLOAD_INTERVAL_MS), NULL);
 
-K_THREAD_STACK_DEFINE(bcast_stack, STACK_SIZE);
+static K_THREAD_STACK_DEFINE(bcast_stack, STACK_SIZE);
 static struct k_work_q bcast_q;
 
 static struct bt_le_ext_adv *adv;

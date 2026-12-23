@@ -51,9 +51,8 @@
 #define BEACON_PAYLOAD_OFFSET_KEYSTROKES 7
 
 /* [8]: modifiers held, as the HID modifier byte (bit 0 LCTRL .. bit 7 RGUI):
- * only those confirmed as held, a modifier tapped on a mod-tap thumb never
- * shows (status_broadcaster.c, "Modifiers"). The sprite shows its back
- * animation while this is not 0 (sprite.c). */
+ * only those confirmed as held (key_state.c, "Modifiers"). The sprite shows its
+ * back animation while this is not 0 (sprite.c). */
 #define BEACON_PAYLOAD_OFFSET_MODIFIERS 8
 
 /* Not carried, for want of a reader or a source: the active layer and its
