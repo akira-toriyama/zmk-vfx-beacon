@@ -66,8 +66,9 @@ one is refused:
 Nothing checks the two fields that are 0, a pixel value above `colours` (it
 draws black) or the name: check_name is the writer's rule, and the HP bar
 leaves its row empty for a name it has no font for. The device decodes picture 0
-and the first frame's picture when it opens a pack, any other only when its
-frame comes, and removes the sprite then if the stream is malformed. It also
+and the first frame's picture of the front when it opens a pack, the back's when
+it first shows the back, any other only when its frame comes, and removes the
+sprite if a stream turns out malformed after the opening. It also
 refuses a canvas larger than its screen's box or its memory (src/sprite.c), which
 nothing here knows.
 """
