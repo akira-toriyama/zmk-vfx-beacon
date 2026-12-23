@@ -7,19 +7,15 @@ A case is one pack, written here: as sprite_pack.py packs a GIF, or with one
 thing changed and the CRC-32 made right again, so that the readers get as far
 as the change. The program reads it as the device does, sprite_pack.unpack() as
 the tool does.
-Each accepts it, refuses it (in Python: PackError, exit 2 with a message) or
-crashes (in Python: any other exception, a traceback and exit 1). When both
-accept, the name, sizes, colours, pixels and frames they read must be the same.
-
-same() is a case the two read alike. differs() is one they read differently
-today, with the reason: it fails once they read it alike, so that whoever
-fixes a reader turns the case into same().
+Each accepts it or refuses it (in Python: PackError, exit 2 with a message; any
+other exception would be a traceback and exit 1, and fails the case). The case
+says which of the two both must do. When both accept, the name, sizes, colours,
+pixels and frames they read must be the same.
 
 Then each byte of one pack after the file's header is changed in turn. Which
-rule that breaks depends on the zlib that packed the file, so the number of
-packs read differently is printed and not judged. Two things are: the program
-runs through (its sanitizers stop it at a bad read or write), and a pack both
-accept reads the same.
+rule that breaks depends on the zlib that packed the file, so no verdict is
+expected: the two must only give the same one, and read the same when they
+accept. The program's sanitizers stop it at a bad read or write.
 
 Exit 0 when all of it holds, 1 otherwise. Standard library only, Python 3.9.
 """
@@ -38,26 +34,12 @@ from test_sprite_pack import gif  # noqa: E402
 
 ACCEPT, REFUSE, CRASH = "accept", "refuse", "crash"
 
-Difference = collections.namedtuple("Difference", "device python why")
-
-UNCHECKED = Difference(REFUSE, ACCEPT, "sprite_pack.py does not check it")
-NO_END = Difference(REFUSE, ACCEPT, "sprite_pack.py does not check that the stream ends with its rows")
-STRUCT_ERROR = Difference(REFUSE, CRASH, "sprite_pack.py does not catch struct.error")
-ZLIB_ERROR = Difference(REFUSE, CRASH, "sprite_pack.py does not catch zlib.error")
-ONE_CODE = Difference(ACCEPT, CRASH, "the device takes a lone code of any length, zlib of one bit only")
-NAME_BYTES = Difference(ACCEPT, REFUSE, "the device does not check the name's bytes")
-NAME_LENGTH = Difference(ACCEPT, ACCEPT, "the device reads 15 bytes of the name, sprite_pack.py 16")
-
-Case = collections.namedtuple("Case", "name data device python why")
+Case = collections.namedtuple("Case", "name data verdict")
 cases = []
 
 
 def same(verdict, name, data):
-    cases.append(Case(name, data, verdict, verdict, None))
-
-
-def differs(difference, name, data):
-    cases.append(Case(name, data, *difference))
+    cases.append(Case(name, data, verdict))
 
 
 # Packs.
@@ -166,6 +148,7 @@ def fixed(*fields):
 
 
 FIXED_END = (0, -7)
+NO_BYTES = fixed(FIXED_END)
 
 
 def fixed_literals(data):
@@ -220,10 +203,11 @@ def write_cases():
     whole("two animations, 4 and 8 bits", [front, back], "テスト")
     whole("two animations, 8 and 4 bits", [back, front])
     whole("4 bits, an even width", [drawing(8, 5, 3, [(0, 5, 3), (1, 2, 4)])])
-    whole("8 bits, an odd width, an empty picture", [drawing(9, 6, 16, [(0, 6, 3), (0, 0, 3), (3, 3, 4)])])
+    eight = whole("8 bits, an odd width, an empty picture",
+                  [drawing(9, 6, 16, [(0, 6, 3), (0, 0, 3), (3, 3, 4)])])
     whole("255 colours", [drawing(20, 20, 255, [(0, 20, 7)])])
     whole("255 rows", [drawing(3, 255, 4, [(0, 255, 7), (254, 1, 7)])])
-    whole("one pixel", [gif(1, 1, [(0, 0, 0), (9, 8, 7)], [{"rect": (0, 0, 1, 1), "pixels": b"\1"}])])
+    dot = whole("one pixel", [gif(1, 1, [(0, 0, 0), (9, 8, 7)], [{"rect": (0, 0, 1, 1), "pixels": b"\1"}])])
     anim = gifpics.animation(front)
     at = Fields(one)
     empty, last = at.picture(1), at.picture(at.pictures - 1)
@@ -232,60 +216,70 @@ def write_cases():
 
     # The file's header.
     same(REFUSE, "an empty file", b"")
-    same(REFUSE, "a file cut inside its header", one[:20])
+    same(REFUSE, "a file cut inside its header", one[:10])
     same(REFUSE, "a file cut by a byte", one[:-1])
     same(REFUSE, "bytes after the total length", one + b"\0" * 4)
+    same(REFUSE, "a total length beyond the file", one[:8] + struct.pack("<I", len(one) + 4) + one[12:])
     same(REFUSE, "another magic", b"SPK2" + one[4:])
     same(REFUSE, "a wrong CRC-32", one[:12] + b"\0" * 4 + one[16:])
     same(REFUSE, "no animation", poke(one, 4, "H", 0))
-    same(ACCEPT, "three animations", assemble([anim] * 3, 44))
-    differs(STRUCT_ERROR, "more animations than the file holds", poke(one, 4, "H", 0xFFFF))
+    same(REFUSE, "three animations", assemble([anim] * 3, 44))
+    same(REFUSE, "more animations than the file holds", poke(one, 4, "H", 0xFFFF))
+    same(REFUSE, "an animation without its offset in the file", seal(one[:sprite_pack.HEADER]))
     same(ACCEPT, "the header's zero field set", poke(one, 6, "H", 1))
     same(ACCEPT, "a name in both alphabets", poke(one, 16, "16s", "Aテ".encode("utf-8")))
-    differs(NAME_BYTES, "a name that is not UTF-8", poke(one, 16, "B", 0xFF))
-    differs(NAME_LENGTH, "a name without its closing NUL", poke(one, 16, "16s", b"A" * 16))
+    same(ACCEPT, "a name that is not UTF-8", poke(one, 16, "B", 0xFF))
+    # The byte after its field is no NUL either: a reader that does not stop at 15 shows it.
+    same(ACCEPT, "a name without its closing NUL", poke(one, 16, "16s", b"A" * 16))
 
     # An animation's offset and header.
-    differs(UNCHECKED, "an animation at an offset that is no multiple of 4", assemble([anim], 38))
-    differs(STRUCT_ERROR, "an animation past the end", poke(one, 32, "I", len(one)))
-    differs(STRUCT_ERROR, "an animation whose header the end cuts", poke(one, 32, "I", len(one) - 12))
-    differs(UNCHECKED, "a width of 0", poke(one, at.base, "H", 0))
+    same(REFUSE, "an animation at an offset that is no multiple of 4", assemble([anim], 38))
+    same(REFUSE, "an animation past the end", poke(one, 32, "I", len(one)))
+    same(REFUSE, "an animation whose header the end cuts", poke(one, 32, "I", len(one) - 12))
+    same(REFUSE, "an animation whose tables the end cuts", seal(one[:at.base + 16]))
+    # A picture without a pixel, and no byte in its stream.
+    dot_at = Fields(dot).base
+    same(REFUSE, "a width of 0", with_last_picture(
+        poke(poke(dot, dot_at, "H", 0), dot_at + 10, "H", 0), 1, NO_BYTES))
     same(ACCEPT, "a width that takes in the pad nibble", poke(one, at.base, "H", at.width + 1))
-    differs(UNCHECKED, "a width beyond the stride", poke(one, at.base, "H", at.width + 2))
-    differs(UNCHECKED, "a height of 0", poke(one, at.base + 2, "H", 0))
-    differs(UNCHECKED, "a height below picture 0's rows", poke(one, at.base + 2, "H", at.height - 1))
-    differs(UNCHECKED, "a height above picture 0's rows", poke(one, at.base + 2, "H", at.height + 1))
-    differs(UNCHECKED, "a height of 256", poke(one, at.base + 2, "H", 256))
-    differs(UNCHECKED, "2 bits a pixel", poke(one, at.base + 4, "B", 2))
-    differs(UNCHECKED, "8 bits a pixel with the stride of 4", poke(one, at.base + 4, "B", 8))
-    differs(UNCHECKED, "no colour", assemble(
+    same(REFUSE, "a width beyond the stride", poke(one, at.base, "H", at.width + 2))
+    same(REFUSE, "a height of 0", with_last_picture(poke(dot, dot_at + 2, "H", 0), 0, NO_BYTES))
+    same(REFUSE, "a height below picture 0's rows", poke(one, at.base + 2, "H", at.height - 1))
+    same(REFUSE, "a height above picture 0's rows", poke(one, at.base + 2, "H", at.height + 1))
+    same(REFUSE, "a height of 256", poke(one, at.base + 2, "H", 256))
+    # A pack of 8 bits: a reader that takes any depth but 4 for 8 reads it whole.
+    for bpp in (2, 6, 16):
+        same(REFUSE, "%d bits a pixel" % bpp, poke(eight, Fields(eight).base + 4, "B", bpp))
+    same(REFUSE, "8 bits a pixel with the stride of 4", poke(one, at.base + 4, "B", 8))
+    same(REFUSE, "no colour", assemble(
         [gifpics.Animation(4, 3, [(1, 2, 3)], [b"\0" * 12], [(0, 5)])], 36, without_colours))
-    differs(UNCHECKED, "16 colours at 4 bits a pixel", poke(one, at.base + 5, "B", 16))
-    differs(UNCHECKED, "no picture", poke(one, at.base + 6, "H", 0))
-    differs(STRUCT_ERROR, "more pictures than the file holds", poke(one, at.base + 6, "H", 0xFFFF))
-    differs(UNCHECKED, "no frame", poke(one, at.base + 8, "H", 0))
-    differs(STRUCT_ERROR, "more frames than the file holds", poke(one, at.base + 8, "H", 0xFFFF))
+    same(REFUSE, "16 colours at 4 bits a pixel", poke(one, at.base + 5, "B", 16))
+    same(REFUSE, "no picture", poke(one, at.base + 6, "H", 0))
+    same(REFUSE, "more pictures than the file holds", poke(one, at.base + 6, "H", 0xFFFF))
+    same(REFUSE, "no frame", poke(one, at.base + 8, "H", 0))
+    same(REFUSE, "more frames than the file holds", poke(one, at.base + 8, "H", 0xFFFF))
     same(REFUSE, "a stride of a byte more", poke(one, at.base + 10, "H", at.stride + 1))
     same(ACCEPT, "the animation's zero field set", poke(one, at.base + 12, "I", 1))
 
     # The table of pictures.
-    differs(UNCHECKED, "picture 0 from row 1", poke(one, at.picture(0) + 6, "B", 1))
+    same(REFUSE, "picture 0 from row 1", poke(one, at.picture(0) + 6, "B", 1))
     same(ACCEPT, "a band on other rows", poke(one, last + 6, "B", 0))
-    differs(UNCHECKED, "a band past the last row", poke(one, last + 6, "B", at.height - 1))
+    same(REFUSE, "a band past the last row", poke(one, last + 6, "B", at.height - 1))
     same(REFUSE, "a band of a row more than its stream", poke(one, last + 7, "B", band_rows + 1))
     same(REFUSE, "a band of a row fewer than its stream", poke(one, last + 7, "B", band_rows - 1))
     same(ACCEPT, "an empty picture after the last row", poke(one, empty + 6, "B", at.height))
-    differs(UNCHECKED, "an empty picture past that", poke(one, empty + 6, "B", at.height + 1))
+    same(REFUSE, "an empty picture past that", poke(one, empty + 6, "B", at.height + 1))
     same(REFUSE, "a stream that starts past the end", poke(one, last, "I", len(one) + 4))
-    differs(UNCHECKED, "a stream that runs past the end", poke(one, last + 4, "H", 0xFFFF))
-    # 03 00 is the empty picture's stream, here in the header's zero field.
-    differs(UNCHECKED, "a stream before the tables' end",
-            poke(poke(one, at.base + 12, "H", 3), empty, "IH", at.base + 12, 2))
+    same(REFUSE, "a stream that runs past the end", poke(one, last + 4, "H", 0xFFFF))
+    # The empty picture's stream, in the header's zero field.
+    same(REFUSE, "a stream before the tables' end", poke(
+        poke(one, at.base + 12, "2s", NO_BYTES), empty, "IH", at.base + 12, len(NO_BYTES)))
 
     # The table of frames.
-    differs(UNCHECKED, "a frame of a picture that is not there", poke(one, at.frame(1), "H", at.pictures))
-    same(ACCEPT, "a delay of 0", poke(one, at.frame(1) + 2, "H", 0))
-    same(ACCEPT, "a delay of 1", poke(one, at.frame(1) + 2, "H", 1))
+    same(REFUSE, "a frame of a picture that is not there", poke(one, at.frame(1), "H", at.pictures))
+    same(REFUSE, "a delay of 0", poke(one, at.frame(1) + 2, "H", 0))
+    same(REFUSE, "a delay of 1", poke(one, at.frame(1) + 2, "H", 1))
+    same(ACCEPT, "a delay of 2", poke(one, at.frame(1) + 2, "H", 2))
 
     # Streams: the last picture's, one row unless the case says otherwise.
     row = bytes(range(0x11, 0x11 + at.stride))
@@ -303,56 +297,60 @@ def write_cases():
     same(ACCEPT, "bytes after the stream's end", picture(stored(row) + b"\0\1\2"))
     same(ACCEPT, "a copy from the dictionary's first byte", picture(
         fixed(*fixed_copy(14, dictionary - 129, 6), *fixed_literals(row[3:]), FIXED_END)))
-    differs(ZLIB_ERROR, "a copy from before the dictionary", picture(
+    same(REFUSE, "a copy from before the dictionary", picture(
         fixed(*fixed_copy(14, dictionary - 129 + 1, 6), *fixed_literals(row[3:]), FIXED_END)))
     same(REFUSE, "no stream", picture(b""))
     same(REFUSE, "a stream of a byte fewer than its row", picture(stored(row[:-1])))
     same(REFUSE, "a stored block of a byte more than its row", picture(stored(row + b"\0")))
     same(REFUSE, "a copy past the row's end", picture(
         fixed(*fixed_literals(row[:-2]), *fixed_copy(0), FIXED_END)))
-    differs(NO_END, "a literal more than the row", picture(zeros([0], *[ZERO] * 12, END)))
+    same(REFUSE, "a literal more than the row", picture(zeros([0], *[ZERO] * 12, END)))
     same(REFUSE, "a stored block cut in its lengths", picture(stored(row)[:3]))
     same(REFUSE, "a stored block cut in its data", picture(stored(row)[:-1]))
-    differs(NO_END, "no last block", picture(stored(row, last=0)))
-    differs(NO_END, "a block without its end", picture(fixed(*fixed_literals(row))))
-    differs(ZLIB_ERROR, "a stored block with a wrong length check", picture(stored(row, check=0)))
-    # Its bits after the type are a whole block in its own codes.
-    own = zeros([0], *[ZERO] * 11, END)
-    differs(ZLIB_ERROR, "a block of type 3", picture(bytes([own[0] | 3 << 1]) + own[1:]))
-    differs(ZLIB_ERROR, "length code 286", picture(fixed((0xC6, -8), (0, -5), FIXED_END)))
-    differs(ZLIB_ERROR, "distance code 30", picture(
+    same(REFUSE, "no last block", picture(stored(row, last=0)))
+    same(REFUSE, "a block without its end", picture(fixed(*fixed_literals(row))))
+    same(REFUSE, "a stored block with a wrong length check", picture(stored(row, check=0)))
+    # Whole to a reader that takes type 3 for another type, or for an empty block.
+    for name, stream in (("stored block", stored(row)),
+                         ("block in the fixed codes", fixed(*fixed_literals(row), FIXED_END)),
+                         ("block in its own codes", zeros([0], *[ZERO] * 11, END))):
+        same(REFUSE, "a %s that says type 3" % name, picture(bytes([stream[0] | 3 << 1]) + stream[1:]))
+    same(REFUSE, "a block of type 3 before a whole one", picture(
+        bits((0, 1), (3, 2), (1, 1), (1, 2), *fixed_literals(row), FIXED_END)))
+    same(REFUSE, "length code 286", picture(fixed((0xC6, -8), (0, -5), FIXED_END)))
+    same(REFUSE, "distance code 30", picture(
         fixed(*fixed_copy(30), *fixed_literals(row[3:]), FIXED_END)))
     # From here a stream breaks one rule and is whole otherwise, wherever that
     # can be, so that a reader without the rule accepts it.
-    differs(ZLIB_ERROR, "287 length codes", picture(
+    same(REFUSE, "287 length codes", picture(
         dynamic([1] + [0] * 255 + [1] + [0] * 30, [0], *[ZERO] * 11, (1, -1))))
-    differs(ZLIB_ERROR, "31 distance codes", picture(zeros([0] * 31, *[ZERO] * 11, END)))
+    same(REFUSE, "31 distance codes", picture(zeros([0] * 31, *[ZERO] * 11, END)))
     same(REFUSE, "a block cut in its codes", picture(bits((1, 1), (2, 2), (0, 5))))
     # Its codes, once three lengths of 0 are read for the repeat: the byte 3 and the end.
-    differs(ZLIB_ERROR, "a repeat with no length before it", picture(
+    same(REFUSE, "a repeat with no length before it", picture(
         own_codes(257, 11, lambda symbol: {1: 1, 16: 2, 18: 2}.get(symbol, 0),
                   (2, -2), (0, 2), (0, -1), (3, -2), (127, 7), (3, -2), (103, 7), (0, -1), (3, -2), (0, 7),
                   *[(0, -1)] * 11, (1, -1))))
     same(ACCEPT, "a repeat up to the last code", picture(repeated(11, 1)))
-    differs(ZLIB_ERROR, "a repeat past the last code", picture(repeated(1, 1)))
-    differs(ZLIB_ERROR, "two codes of two bits for the lengths", picture(repeated(11, 2)))
-    differs(ZLIB_ERROR, "a lone code of one bit for the lengths", picture(
+    same(REFUSE, "a repeat past the last code", picture(repeated(1, 1)))
+    same(REFUSE, "two codes of two bits for the lengths", picture(repeated(11, 2)))
+    same(REFUSE, "a lone code of one bit for the lengths", picture(
         own_codes(257, 1, lambda symbol: symbol == 0, *[(0, -1)] * 258)))
-    differs(ZLIB_ERROR, "no code for the end", picture(dynamic([1] + [0] * 256 + [1], [0])))
-    differs(ZLIB_ERROR, "more length codes than their bits allow", picture(
+    same(REFUSE, "no code for the end", picture(dynamic([1] + [0] * 256 + [1], [0])))
+    same(REFUSE, "more length codes than their bits allow", picture(
         dynamic([1] + [0] * 255 + [1, 1], [0], *[ZERO] * 11, (1, -1))))
-    differs(ZLIB_ERROR, "more distance codes than their bits allow", picture(
+    same(REFUSE, "more distance codes than their bits allow", picture(
         zeros([1, 1, 1], *[ZERO] * 11, END)))
-    differs(ZLIB_ERROR, "two length codes of two bits", picture(
+    same(REFUSE, "two length codes of two bits", picture(
         dynamic([2] + [0] * 255 + [2], [0], *[(0, -2)] * 11, (1, -2))))
-    differs(ZLIB_ERROR, "two distance codes of two bits", picture(zeros([2, 2], *[ZERO] * 11, END)))
+    same(REFUSE, "two distance codes of two bits", picture(zeros([2, 2], *[ZERO] * 11, END)))
     same(ACCEPT, "a lone distance code of one bit", picture(zeros([1], *[ZERO] * 8, COPY, (0, -1), END)))
-    differs(ONE_CODE, "a lone distance code of two bits",
-            picture(zeros([2], *[ZERO] * 8, COPY, (0, -2), END)))
+    same(REFUSE, "a lone distance code of two bits",
+         picture(zeros([2], *[ZERO] * 8, COPY, (0, -2), END)))
     # Only the end of the block has a code: an empty picture.
     same(ACCEPT, "a lone length code of one bit", picture(dynamic([0] * 256 + [1], [0], (0, -1)), 0))
-    differs(ONE_CODE, "a lone length code of two bits",
-            picture(dynamic([0] * 256 + [2], [0], (0, -2)), 0))
+    same(REFUSE, "a lone length code of two bits",
+         picture(dynamic([0] * 256 + [2], [0], (0, -2)), 0))
     return one
 
 
@@ -384,7 +382,7 @@ def read_by_python(data):
         return REFUSE, str(e)
     except Exception as e:  # what sprite_pack.py would end with a traceback on
         return CRASH, "%s: %s" % (type(e).__name__, e)
-    lines = ["name " + name.encode("utf-8").hex()]
+    lines = ["name " + name.encode("utf-8", "surrogateescape").hex()]
     for a in anims:
         lines.append("animation %d %d" % (a.width, a.height))
         lines.append("palette " + b"".join(bytes(rgb) for rgb in a.palette).hex())
@@ -393,15 +391,14 @@ def read_by_python(data):
     return ACCEPT, "\n".join(lines)
 
 
-def judge(case, device, python):
-    """What is wrong with how the case was read, None when nothing is."""
-    for reader, expected, (verdict, detail) in (("the device", case.device, device),
-                                                ("sprite_pack.py", case.python, python)):
-        if verdict != expected:
-            return "%s: %s, not %s%s" % (reader, verdict, expected,
-                                         "" if verdict == ACCEPT else " (%s)" % detail)
-    if device[0] == python[0] == ACCEPT and (device[1] == python[1]) != (case.why is None):
-        return "both read the same: no longer a difference" if case.why else "they read it differently"
+def apart(device, python):
+    """How the two readings differ, None when they do not."""
+    if device[0] != python[0]:
+        return "the device: %s; sprite_pack.py: %s" % tuple(
+            verdict if verdict == ACCEPT else "%s (%s)" % (verdict, detail)
+            for verdict, detail in (device, python))
+    if device[0] == ACCEPT and device[1] != python[1]:
+        return "they read it differently"
     return None
 
 
@@ -413,27 +410,22 @@ def main(argv):
     one = write_cases()
     failures = 0
     for case, device in zip(cases, read_by_device(program, [c.data for c in cases])):
-        wrong = judge(case, device, read_by_python(case.data))
+        wrong = apart(device, read_by_python(case.data))
+        if wrong is None and device[0] != case.verdict:
+            wrong = "both: %s, not %s" % (device[0], case.verdict)
         if wrong:
             failures += 1
             print("FAIL %s: %s" % (case.name, wrong))
-        elif case.why:
-            print("differs: %s: the device: %s, sprite_pack.py: %s; %s"
-                  % (case.name, case.device, case.python, case.why))
-    different = sum(1 for c in cases if c.why)
 
     changed = [(i, x, poke(one, i, "B", one[i] ^ x))
                for i in range(sprite_pack.HEADER, len(one)) for x in (0x01, 0x80, 0xFF)]
-    apart = 0
     for (i, x, data), device in zip(changed, read_by_device(program, [c[2] for c in changed])):
-        python = read_by_python(data)
-        apart += device[0] != python[0]
-        if device[0] == python[0] == ACCEPT and device[1] != python[1]:
+        wrong = apart(device, read_by_python(data))
+        if wrong:
             failures += 1
-            print("FAIL byte %d ^ 0x%02x: they read it differently" % (i, x))
-    print("sprite-pack: %d cases: %d read alike, %d differently; of %d packs with a byte changed, "
-          "%d differently; %d failures" % (len(cases), len(cases) - different, different,
-                                           len(changed), apart, failures))
+            print("FAIL byte %d ^ 0x%02x: %s" % (i, x, wrong))
+    print("sprite-pack: %d cases and %d packs with a byte changed; %d failures"
+          % (len(cases), len(changed), failures))
     return 1 if failures else 0
 
 

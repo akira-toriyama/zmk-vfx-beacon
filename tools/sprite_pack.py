@@ -18,11 +18,12 @@ refused (no colours). The name is 15 bytes of UTF-8 at most, all printable
 ASCII or all katakana (check_name: what the HP bar's two fonts show);
 `--name-stdin` reads it from stdin, UTF-8, one line, as the
 sprite sender passes it (an argument of Foundation's Process arrives
-decomposed, and the font has no combining marks). `check` unpacks the file the
-way the Prospector Dongle decodes it and compares every frame's pixels and
-delay with the GIFs; `info` prints the header's sizes and the name's
-alphabet, never its length (name_kind). Exit 0, 1 on a
-mismatch, 2 on bad input. Standard library only, Python 3.9.
+decomposed, and the font has no combining marks). `check` opens the file by the
+Prospector Dongle's rules (below) and compares every frame's pixels and
+delay with the GIFs; `info` opens it alike and prints the header's sizes and
+the name's alphabet, never its length (name_kind). Exit 0, 1 on a
+mismatch, 2 on bad input, a file that breaks a rule included. Standard library
+only, Python 3.9.
 
 The format (docs/sprite-pack.md says why), little-endian, all offsets from the
 start of the file:
@@ -41,6 +42,34 @@ start of the file:
            rows) in packed pixels (4 bpp: two a byte, high nibble first, a pad
            nibble ending an odd-width row); picture 0 is the whole canvas and
            the preset dictionary of every other picture.
+
+A frame's delay is the one a browser plays, 20 ms or more (a GIF's 0 and 10 ms
+play as 100 ms): the device refuses a pack with a shorter one, and plays at
+SPEED_PCT of that tempo (src/sprite.c).
+
+The rules a pack is opened by, here and on the device (src/sprite_pack.c and
+src/inflate.c; scripts/harness/sprite-pack compares the two). A pack that breaks
+one is refused:
+
+  file       The magic, the file's own length and the CRC-32 are right. It has
+             one or two animations, and their offsets lie in the file.
+  animation  The offset is a multiple of 4, and the header and the tables lie
+             in the file. Width, height, colours, pictures and frames are not 0,
+             and the height is 255 at most. A pixel has 4 bits, with 15 colours
+             at most, or 8. The stride is the fewest bytes that hold a row.
+  picture    The stream lies between the end of its animation's tables and the
+             end of the file, the rows in the canvas; picture 0's rows are the
+             whole canvas. The stream is one that zlib takes, ends within its
+             length and gives exactly its rows.
+  frame      The picture is one of the animation's, and the delay is 2 or more.
+
+Nothing checks the two fields that are 0, a pixel value above `colours` (it
+draws black) or the name: check_name is the writer's rule, and the HP bar
+leaves its row empty for a name it has no font for. The device decodes picture 0
+and the first frame's picture when it opens a pack, any other only when its
+frame comes, and removes the sprite then if the stream is malformed. It also
+refuses a canvas larger than its screen's box or its memory (src/sprite.c), which
+nothing here knows.
 """
 import os
 import struct
@@ -52,6 +81,8 @@ import gifpics  # noqa: E402
 
 MAGIC = b"SPK1"
 HEADER = 32
+MAX_ANIMATIONS = 2  # src/sprite_pack.h: SPRITE_PACK_MAX_ANIMATIONS
+DELAY_MIN = 2  # in 10 ms; src/sprite_pack.h: SPRITE_PACK_DELAY_MIN
 NAME_BYTES = 15
 # The two alphabets a name is written in, each the whole set of one of the HP
 # bar's fonts (src/hp_bar.c): printable ASCII, LVGL's unscii 16, or katakana,
@@ -66,9 +97,9 @@ KATAKANA_RANGES = ((0x2640, 0x2640), (0x2642, 0x2642), (0x30A1, 0x30FC), (0xFF10
 
 
 def play_delay(delay):
-    """A frame's delay in 10 ms as the device shows it: 0 and 1 play as 100 ms,
-    as browsers do; everything else as the file says."""
-    return delay if delay >= 2 else 10
+    """A GIF frame's delay in 10 ms as browsers play it: 0 and 1 as 100 ms,
+    everything else as the file says."""
+    return delay if delay >= DELAY_MIN else 10
 
 
 class PackError(ValueError):
@@ -106,10 +137,17 @@ def deflate(data, zdict=None):
 
 
 def inflate(data, size, zdict=None):
+    """The size bytes a raw deflate stream holds; PackError when it is malformed,
+    is cut before its end or holds another number of bytes. Bytes after its end
+    are ignored, as on the device."""
     d = zlib.decompressobj(-15) if zdict is None else zlib.decompressobj(-15, zdict)
-    out = d.decompress(data, size)
-    if len(out) != size or d.unconsumed_tail:
-        raise PackError("a stream does not decode to %d bytes" % size)
+    try:
+        # A byte more than size shows a longer stream, and 0 would mean no limit.
+        out = d.decompress(data, size + 1)
+    except zlib.error:
+        raise PackError("its stream is malformed")
+    if len(out) != size or not d.eof:
+        raise PackError("its stream does not decode to %d bytes" % size)
     return out
 
 
@@ -213,7 +251,7 @@ def pack_animation(anim, base):
 
 def pack(gifs, name=""):
     """(file contents, [info per animation]) for the GIF file contents in gifs."""
-    if not 1 <= len(gifs) <= 2:
+    if not 1 <= len(gifs) <= MAX_ANIMATIONS:
         raise PackError("one or two GIFs")
     check_name(name)
     anims = [crop(gifpics.animation(g)) for g in gifs]
@@ -240,46 +278,83 @@ def pack(gifs, name=""):
 
 
 def header(data):
-    """(animations, total, name) of a pack's header; PackError when it is not one."""
-    if data[:4] != MAGIC:
+    """(animations, total, name) of a pack's header; PackError when the file's
+    rules (the docstring) refuse it. The name is the first NAME_BYTES bytes of
+    its field up to a NUL, bytes that are no UTF-8 as surrogates: name_kind
+    calls such a name one that the HP bar cannot show."""
+    if len(data) < HEADER or data[:4] != MAGIC:
         raise PackError("not a sprite pack")
     n, _, total, crc = struct.unpack_from("<HHII", data, 4)
-    if n == 0 or total != len(data) or zlib.crc32(data[16:total]) != crc:
+    if total != len(data) or zlib.crc32(data[16:]) != crc:
         raise PackError("the length or CRC-32 does not match")
-    try:
-        name = data[16:32].split(b"\0", 1)[0].decode("utf-8")
-    except UnicodeDecodeError:
-        raise PackError("the name is not UTF-8")
+    if not 1 <= n <= MAX_ANIMATIONS or total < HEADER + 4 * n:
+        raise PackError("the file does not hold one or two animations")
+    name = data[16:16 + NAME_BYTES].split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
     return n, total, name
 
 
+def unpack_animation(data, base):
+    """The animation at offset base of a file that header() takes; PackError
+    when the rules of an animation, a picture or a frame (the docstring) refuse
+    it."""
+    total = len(data)
+    if base % 4 != 0 or base > total - 16:
+        raise PackError("its offset is wrong")
+    W, H, bpp, ncol, npic, nfr, stride, _ = struct.unpack_from("<HHBBHHHI", data, base)
+    if 0 in (W, H, ncol, npic, nfr) or H > 255:
+        raise PackError("its header has a size or a count out of range")
+    if not (bpp == 4 and ncol <= 15 or bpp == 8):
+        raise PackError("its bits a pixel do not fit its colours")
+    if stride != ((W + 1) // 2 if bpp == 4 else W):
+        raise PackError("its stride does not fit its width")
+    entries_at = base + 16 + 3 * ncol + -(3 * ncol) % 4
+    order_at = entries_at + 8 * npic
+    end = order_at + 4 * nfr
+    if end > total:
+        raise PackError("its tables run past the end of the file")
+    palette = [tuple(data[base + 16 + 3 * i:base + 19 + 3 * i]) for i in range(ncol)]
+    order = [struct.unpack_from("<HH", data, order_at + 4 * i) for i in range(nfr)]
+    for i, (picture, delay) in enumerate(order):
+        if picture >= npic:
+            raise PackError("frame %d: its picture does not exist" % i)
+        if delay < DELAY_MIN:
+            raise PackError("frame %d: its delay is under %d ms" % (i, 10 * DELAY_MIN))
+    zdict = None
+    pictures = []
+    for i in range(npic):
+        off, length, y0, rows = struct.unpack_from("<IHBB", data, entries_at + 8 * i)
+        if not end <= off <= total - length:
+            raise PackError("picture %d: its stream is not between the tables and the file's end" % i)
+        if y0 + rows > H or i == 0 and rows != H:
+            raise PackError("picture %d: its rows do not fit the canvas" % i)
+        try:
+            band = inflate(data[off:off + length], rows * stride, zdict)
+        except PackError as e:
+            raise PackError("picture %d: %s" % (i, e))
+        packed = b"\0" * (y0 * stride) + band + b"\0" * ((H - y0 - rows) * stride)
+        if i == 0:
+            zdict = packed
+        pictures.append(unpack_rows(packed, W, H, bpp))
+    return gifpics.Animation(W, H, palette, pictures, order)
+
+
 def unpack(data):
-    """The animations in a pack as gifpics.Animation objects, decoded as the device does."""
+    """The animations in a pack as gifpics.Animation objects, read by the
+    device's rules (the docstring); PackError when they refuse it."""
     n, _, _ = header(data)
     anims = []
     for a in range(n):
         base, = struct.unpack_from("<I", data, HEADER + 4 * a)
-        W, H, bpp, ncol, npic, nfr, stride, _ = struct.unpack_from("<HHBBHHHI", data, base)
-        pos = base + 16
-        palette = [tuple(data[pos + 3 * i:pos + 3 * i + 3]) for i in range(ncol)]
-        pos += 3 * ncol + (-(3 * ncol) % 4)
-        entries = [struct.unpack_from("<IHBB", data, pos + 8 * i) for i in range(npic)]
-        pos += 8 * npic
-        order = [struct.unpack_from("<HH", data, pos + 4 * i) for i in range(nfr)]
-        zdict = None
-        pictures = []
-        for i, (off, length, y0, rows) in enumerate(entries):
-            band = inflate(data[off:off + length], rows * stride, zdict)
-            packed = b"\0" * (y0 * stride) + band + b"\0" * ((H - y0 - rows) * stride)
-            if i == 0:
-                zdict = packed
-            pictures.append(unpack_rows(packed, W, H, bpp))
-        anims.append(gifpics.Animation(W, H, palette, pictures, order))
+        try:
+            anims.append(unpack_animation(data, base))
+        except PackError as e:
+            raise PackError("animation %d: %s" % (a, e))
     return anims
 
 
 def check(data, gifs):
-    """The mismatches, as strings, between a pack and the GIFs it was packed from."""
+    """The mismatches, as strings, between a pack and the GIFs it was packed from;
+    PackError when the device's rules refuse the pack."""
     bad = []
     anims = unpack(data)
     if len(anims) != len(gifs):

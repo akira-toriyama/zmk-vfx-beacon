@@ -21,7 +21,8 @@ int sprite_pack_count(const uint8_t *file, size_t avail, uint32_t *total) {
     }
     uint32_t n = le16(file + 4);
     uint32_t len = le32(file + 8);
-    if (n == 0 || len > avail || len < SPRITE_PACK_HEADER + 4 * n) {
+    if (n == 0 || n > SPRITE_PACK_MAX_ANIMATIONS || len > avail ||
+        len < SPRITE_PACK_HEADER + 4 * n) {
         return 0;
     }
     *total = len;
@@ -66,32 +67,34 @@ bool sprite_pack_open(const uint8_t *file, int index, struct sprite_pack_anim *a
     a->frames = le16(h + 8);
     a->stride = le16(h + 10);
     if (a->width == 0 || a->height == 0 || a->height > 255 || a->pictures == 0 || a->frames == 0 ||
-        a->colours == 0 || !((a->bpp == 4 && a->colours <= 15) || (a->bpp == 8 && a->colours <= 255)) ||
+        a->colours == 0 || !((a->bpp == 4 && a->colours <= 15) || a->bpp == 8) ||
         a->stride != (a->bpp == 4 ? (a->width + 1) / 2 : a->width)) {
         return false;
     }
-    uint32_t pos = base + 16;
-    a->palette = file + pos;
-    pos += 3u * a->colours;
-    pos += (4 - pos % 4) % 4;
-    a->picture_table = file + pos;
-    pos += 8u * a->pictures;
-    a->frame_table = file + pos;
-    pos += 4u * a->frames;
-    if (pos > total) {
+    /* Offsets from base. One becomes a pointer only once it is known to lie in
+     * the file: in C a pointer beyond it is undefined even when nothing reads it. */
+    const uint32_t picture_table = 16 + (3u * a->colours + 3) / 4 * 4;
+    const uint32_t frame_table = picture_table + 8u * a->pictures;
+    const uint32_t end = frame_table + 4u * a->frames;
+    if (end > total - base) {
         return false;
     }
+    a->palette = h + 16;
+    a->picture_table = h + picture_table;
+    a->frame_table = h + frame_table;
     for (uint16_t i = 0; i < a->pictures; i++) {
         struct sprite_pack_picture p;
         sprite_pack_picture(a, i, &p);
-        uint32_t off = (uint32_t)(p.stream - file);
-        if (off < pos || off > total || p.length > total - off || p.first_row + p.rows > a->height ||
+        if (p.offset < base + end || p.offset > total || p.length > total - p.offset ||
+            p.first_row + p.rows > a->height ||
             (i == 0 && (p.first_row != 0 || p.rows != a->height))) {
             return false;
         }
     }
     for (uint16_t i = 0; i < a->frames; i++) {
-        if (le16(a->frame_table + 4 * i) >= a->pictures) {
+        uint16_t picture, delay;
+        sprite_pack_frame(a, i, &picture, &delay);
+        if (picture >= a->pictures || delay < SPRITE_PACK_DELAY_MIN) {
             return false;
         }
     }
@@ -102,7 +105,7 @@ void sprite_pack_picture(const struct sprite_pack_anim *a, uint16_t index,
                          struct sprite_pack_picture *out) {
     const uint8_t *e = a->picture_table + 8 * index;
 
-    out->stream = a->file + le32(e);
+    out->offset = le32(e);
     out->length = le16(e + 4);
     out->first_row = e[6];
     out->rows = e[7];
@@ -132,8 +135,8 @@ int sprite_pack_decode(const struct sprite_pack_anim *a, uint16_t index, uint8_t
     }
     memset(canvas, 0, p.first_row * stride);
     memset(canvas + (p.first_row + p.rows) * stride, 0, (a->height - p.first_row - p.rows) * stride);
-    return beacon_inflate(p.stream, p.length, canvas + p.first_row * stride, p.rows * stride, dict,
-                          stride * a->height);
+    return beacon_inflate(a->file + p.offset, p.length, canvas + p.first_row * stride,
+                          p.rows * stride, dict, stride * a->height);
 }
 
 uint32_t sprite_pack_crc(const uint8_t *file, uint32_t total) {

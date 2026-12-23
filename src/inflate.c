@@ -131,7 +131,7 @@ static int decode(struct inflater *s, const struct huffman *h) {
     return -10;
 }
 
-/* 0 complete, > 0 incomplete (fine for a single code), < 0 over-subscribed. */
+/* 0 complete or no code at all, > 0 incomplete, < 0 over-subscribed. */
 static int construct(struct huffman *h, const uint16_t *length, int n) {
     uint16_t offs[MAXBITS + 1];
 
@@ -318,12 +318,14 @@ static int dynamic(struct inflater *s) {
     if (lengths[256] == 0) {
         return -9;
     }
+    /* An incomplete code is taken only when it is one code of one bit, as puff
+     * and zlib take it: sprite_pack.py reads with zlib, by the same rule. */
     int err = construct(&st.lencode, lengths, nlen);
-    if (err < 0 || (err > 0 && nlen - st.lencode.count[0] != 1)) {
+    if (err < 0 || (err > 0 && nlen != st.lencode.count[0] + st.lencode.count[1])) {
         return -6;
     }
     err = construct(&st.distcode, lengths + nlen, ndist);
-    if (err < 0 || (err > 0 && ndist - st.distcode.count[0] != 1)) {
+    if (err < 0 || (err > 0 && ndist != st.distcode.count[0] + st.distcode.count[1])) {
         return -6;
     }
     return codes(s, &st.lencode, &st.distcode);
