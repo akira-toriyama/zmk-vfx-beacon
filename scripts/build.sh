@@ -214,10 +214,11 @@ clean_workspace() {
   echo "removing ${WS_DIRS[*]} in the workspace $WS"
   # On Linux the container's files belong to root, and only a container (or
   # sudo) can delete them. The first directory that stays ends the loop, so that
-  # module/ goes last here too.
+  # module/ goes last here too. --init as in the build below: Ctrl-C stops the
+  # container, which would else go on deleting after the lock is gone.
   for d in "${WS_DIRS[@]}"; do
     if ! rm -rf "${WS:?}/$d" 2>/dev/null; then
-      docker run --rm -v "$WS:/workspace" -w /workspace "$IMAGE" rm -rf "${WS_DIRS[@]}" ||
+      docker run --rm --init -v "$WS:/workspace" -w /workspace "$IMAGE" rm -rf "${WS_DIRS[@]}" ||
         die 1 "cannot delete ${WS_DIRS[*]} in $WS (on Linux root owns the container's files: use sudo)"
       break
     fi
