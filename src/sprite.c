@@ -27,8 +27,7 @@
  *   against. The front animation plays while no modifier is held on the
  *   keyboard and the back one, when the file has it, while one is
  *   (status_observer.h modifiers, which the keyboard confirms as held so a
- *   thumb's mod-tap never flips it; a payload older than MOD_STALE_MS counts
- *   as none, so a keyboard that went away leaves the front). A switch
+ *   thumb's mod-tap never flips it; sprite_clock_side()). A switch
  *   decodes the other animation's dictionary and starts it from its first
  *   frame. Both are drawn at one scale, the largest at which the larger
  *   fills its box (fit()), so a switch changes the drawing's size, not its
@@ -36,27 +35,13 @@
  * - The sprite's object and timer exist while a pack is open: a build
  *   without an embedded pack shows nothing until one is received, and
  *   malformed data removes the sprite until the next pack.
- * - Every frame names a picture, so the player never decodes to move: the
- *   tempo advances the frame index for the time elapsed and decodes once,
- *   the frame that is due now, when its picture is not the canvas's. A frame
- *   shows for its delay (10 ms units; the converter already raised 0 and 1
- *   to 10, as browsers do) at SPEED_PCT, counted in 1/SUB_PER_MS ms so that
- *   a fraction of a millisecond is not lost on every frame. Every TICK_MS the
- *   frames due are stepped, CATCHUP_MAX at most (the backlog beyond is
- *   dropped), and the box is invalidated once when the picture changed.
- * - Key presses (status_observer.h keystrokes and key_ms): while the last
- *   press arrived less than KEY_GRACE_MS ago the tempo stops, and each press
- *   queues FRAMES_PER_PRESS frames that change the picture, FRAMES_QUEUE_MAX
- *   in all. The queue steps only once LV_EVENT_RENDER_READY has cleared
- *   render_pending: a frame stepped before the display drew the last one is
- *   never seen. A step is one frame while the queue holds a press's worth or
- *   less, so a lone press shows its frames one by one, and enough to drain
- *   the queue in DRAIN_RENDERS renders beyond that, so the sprite runs faster
- *   and skips frames as presses pile up. When the grace expires the frames
- *   still queued are dropped and the tempo resumes from the shown frame.
+ * - Every frame names a picture, so the player never decodes to move: every
+ *   TICK_MS the clock (sprite_clock.c) moves the frame index, by the tempo or
+ *   by the key presses, and the player decodes once, the frame that is due
+ *   now, when its picture is not the canvas's. The box is invalidated once
+ *   when the picture changed. LV_EVENT_RENDER_READY clears render_pending, on
+ *   which the presses' frames wait.
  * - Screen off (screen_off.h): while the screen is dark nothing is decoded.
- *   The tempo stands still and resumes from the shown frame; a press queues
- *   its frames without stepping.
  * - Drawing: blit() runs on LV_EVENT_DRAW_MAIN of a plain, transparent object
  *   and writes RGB565 into the layer's buffer for the clip area, under the
  *   same three conditions as before: no LVGL OS (asserted), the sprite is the
@@ -89,9 +74,9 @@
 #include "screen_off.h"
 #endif
 #include "sprite.h"
+#include "sprite_clock.h"
 #include "sprite_pack.h"
 #include "status_observer.h"
-#include "status_payload.h"
 
 LOG_MODULE_REGISTER(beacon_sprite, LOG_LEVEL_INF);
 
@@ -99,32 +84,7 @@ BUILD_ASSERT(LV_USE_OS == LV_OS_NONE,
              "blit() writes into the layer buffer directly; with an OS the screen's fill could land later");
 
 #define TICK_MS 10
-/* Tempo while nobody types, in percent of the GIF's own: the user's pick. */
-#define SPEED_PCT 75
-/* Frames a tick advances at most: moving costs no decode, so this only
- * bounds the loop after a long stall. */
-#define CATCHUP_MAX 256
-/* The tempo resumes this long after the last key press arrived, the frames
- * still queued dropped: a pick of its own (the user's) that equals
- * BEACON_PAYLOAD_INTERVAL_MS (status_payload.h), so the queue never outlives
- * the presses of one payload and the sprite never stands still between the
- * last step and the tempo. */
-#define KEY_GRACE_MS 200
-/* Frames a key press queues: the user's pick. */
-#define FRAMES_PER_PRESS 8
-/* Frames queued at most, four presses' worth; a burst beyond loses the rest. */
-#define FRAMES_QUEUE_MAX (4 * FRAMES_PER_PRESS)
-/* A queue above one press's worth drains in about this many renders (a render
- * took 27-51 ms with the pack, hardware 2026-10-06). */
-#define DRAIN_RENDERS 6
-/* The pack's delay unit; the converter already turned 0 and 1 into 10. */
-#define DELAY_UNIT_MS 10
-#define SUB_PER_MS 100
-#define SPEED_FULL_PCT 100
 #define LOG_PERIOD_MS 60000
-/* A modifier reported by a payload older than this no longer counts: five
- * intervals, so a few lost payloads do not flip the sprite. */
-#define MOD_STALE_MS (5 * BEACON_PAYLOAD_INTERVAL_MS)
 
 #if IS_ENABLED(CONFIG_BEACON_SPRITE_EMBEDDED)
 static const uint8_t sprite_embedded[] = {
@@ -148,22 +108,15 @@ static struct {
     uint8_t *dict;
     size_t buffer;
     uint16_t lut[256];
-    /* The frame the tempo is at, the picture in the canvas, and the picture
-     * last invalidated for. */
-    uint16_t frame;
+    struct sprite_clock clock;
+    /* The picture in the canvas, and the picture last invalidated for. */
     uint16_t picture;
     uint16_t shown;
-    /* The current frame's delay at 100 %. */
-    uint32_t frame_ms;
     lv_obj_t *screen;
     lv_area_t box;
     /* Both exist while a pack is open. */
     lv_obj_t *obj;
     lv_timer_t *timer;
-    /* lv_tick in 1/SUB_PER_MS ms: when the current frame became due. */
-    uint32_t frame_at;
-    uint32_t keys_seen;
-    uint32_t frames_due;
     bool render_pending;
     bool frozen;
     uint32_t decoded;
@@ -208,38 +161,11 @@ static bool load_picture(uint16_t index) {
     return true;
 }
 
-static void set_frame(uint16_t frame) {
-    uint16_t picture, delay;
-
-    sprite.frame = frame;
-    sprite_pack_frame(&sprite.anim, frame, &picture, &delay);
-    sprite.frame_ms = (uint32_t)delay * DELAY_UNIT_MS;
-}
-
 static uint16_t frame_picture(uint16_t frame) {
     uint16_t picture, delay;
 
     sprite_pack_frame(&sprite.anim, frame, &picture, &delay);
     return picture;
-}
-
-static void advance(void) { set_frame((sprite.frame + 1) % sprite.anim.frames); }
-
-/* One visible frame: the next whose picture is not the canvas's, within one
- * pass (an animation of one picture stops there). */
-static void step_frame(void) {
-    for (uint16_t i = 0; i < sprite.anim.frames; i++) {
-        advance();
-        if (frame_picture(sprite.frame) != sprite.picture) {
-            break;
-        }
-    }
-    sprite.stepped++;
-}
-
-static uint32_t interval_sub(void) {
-    const uint64_t sub = (uint64_t)sprite.frame_ms * SUB_PER_MS * SPEED_FULL_PCT / SPEED_PCT;
-    return (uint32_t)MIN(sub, INT32_MAX);
 }
 
 static void free_buffers(void) {
@@ -282,8 +208,9 @@ static void log_stats(void) {
             sprite.decode_max_us, sprite.presses, sprite.stepped, sprite.dropped,
             sprite.invalidated, sprite.renders,
             sprite.renders ? sprite.render_us / sprite.renders / 1000 : 0, LOG_PERIOD_MS / 1000,
-            SPEED_PCT, sprite.side, sprite.switches, (unsigned int)heap.allocated_bytes,
-            (unsigned int)heap.max_allocated_bytes, CONFIG_LV_Z_MEM_POOL_SIZE);
+            SPRITE_CLOCK_SPEED_PCT, sprite.side, sprite.switches,
+            (unsigned int)heap.allocated_bytes, (unsigned int)heap.max_allocated_bytes,
+            CONFIG_LV_Z_MEM_POOL_SIZE);
     sprite.decoded = 0;
     sprite.decode_us = 0;
     sprite.decode_max_us = 0;
@@ -311,27 +238,19 @@ static bool screen_dark(void) {
 static void tick(lv_timer_t *timer) {
     ARG_UNUSED(timer);
     const uint32_t now = lv_tick_get();
-    const uint32_t now_sub = now * SUB_PER_MS;
-    const bool dark = screen_dark();
     struct beacon_status status;
-    unsigned int n = 0;
 
     if (IS_ENABLED(CONFIG_LOG) && now - sprite.logged_at >= LOG_PERIOD_MS) {
         sprite.logged_at = now;
         log_stats();
     }
     if (sprite.frozen) {
-        sprite.frame_at = now_sub;
         return;
     }
 
     beacon_status_get(&status);
     const int64_t uptime = k_uptime_get();
-    /* key_ms is 0 until the first press arrives. */
-    const bool typing = status.key_ms != 0 && uptime - status.key_ms < KEY_GRACE_MS;
-    const uint8_t side =
-        sprite.sides > 1 && status.modifiers != 0 && uptime - status.last_ms < MOD_STALE_MS ? 1
-                                                                                             : 0;
+    const uint8_t side = sprite_clock_side(&status, sprite.sides, uptime);
 
     if (side != sprite.side) {
         if (!set_side(side)) {
@@ -344,53 +263,21 @@ static void tick(lv_timer_t *timer) {
         return;
     }
 
-    const uint32_t presses = status.keystrokes - sprite.keys_seen;
+    const struct sprite_clock_now at = {
+        .tick_ms = now,
+        .uptime_ms = uptime,
+        .status = &status,
+        .canvas = sprite.picture,
+        .render_pending = sprite.render_pending,
+        .dark = screen_dark(),
+    };
+    const struct sprite_clock_moves moves = sprite_clock_tick(&sprite.clock, &sprite.anim, &at);
 
-    sprite.keys_seen = status.keystrokes;
-    sprite.presses += presses;
-    if (typing) {
-        const uint32_t owed = sprite.frames_due + presses * FRAMES_PER_PRESS;
-
-        sprite.frames_due = MIN(owed, FRAMES_QUEUE_MAX);
-        sprite.dropped += owed - sprite.frames_due;
-        if (sprite.frames_due > 0 && !sprite.render_pending && !dark) {
-            uint32_t want = sprite.frames_due > FRAMES_PER_PRESS
-                                ? DIV_ROUND_UP(sprite.frames_due, DRAIN_RENDERS)
-                                : 1;
-
-            while (want > 0) {
-                step_frame();
-                sprite.frames_due--;
-                want--;
-                n++;
-            }
-        }
-        sprite.frame_at = now_sub;
-    } else {
-        if (dark) {
-            sprite.frame_at = now_sub;
-        }
-        for (;;) {
-            const uint32_t interval = interval_sub();
-            if ((int32_t)(now_sub - sprite.frame_at) < (int32_t)interval) {
-                break;
-            }
-            if (n == CATCHUP_MAX) {
-                sprite.frame_at = now_sub;
-                break;
-            }
-            sprite.frame_at += interval;
-            advance();
-            n++;
-        }
-        /* The grace expired: what is still queued is dropped, and presses
-         * that arrived and went stale between two ticks queue nothing. */
-        sprite.dropped += sprite.frames_due + presses * FRAMES_PER_PRESS;
-        sprite.frames_due = 0;
-    }
-
-    if (n > 0 && !dark) {
-        if (!load_picture(frame_picture(sprite.frame))) {
+    sprite.presses += moves.presses;
+    sprite.stepped += moves.stepped;
+    sprite.dropped += moves.dropped;
+    if (moves.show) {
+        if (!load_picture(frame_picture(sprite.clock.frame))) {
             remove_sprite("malformed picture data");
             return;
         }
@@ -513,7 +400,6 @@ static bool set_side(uint8_t side) {
 
     sprite.picture = UINT16_MAX;
     sprite.shown = UINT16_MAX;
-    set_frame(0);
     if (!load_picture(frame_picture(0))) {
         return false;
     }
@@ -637,15 +523,15 @@ static void attach(void) {
 
     struct beacon_status status;
     beacon_status_get(&status);
-    sprite.keys_seen = status.keystrokes;
+    sprite.clock.keys_seen = status.keystrokes;
     sprite.logged_at = lv_tick_get();
     sprite.timer = lv_timer_create(tick, TICK_MS, NULL);
 }
 
-/* The open animation from the frame in the canvas, the tempo from now. */
+/* The open animation from its first frame, the one set_side() left in the
+ * canvas, the tempo from now. */
 static void retime(void) {
-    sprite.frames_due = 0;
-    sprite.frame_at = lv_tick_get() * SUB_PER_MS;
+    sprite_clock_start(&sprite.clock, lv_tick_get());
     sprite.shown = sprite.picture;
     sprite.render_pending = true;
     lv_obj_invalidate(sprite.obj);
