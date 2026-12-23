@@ -13,7 +13,7 @@ import SpriteSenderCore
 ///   sprite-sender send <pack.spk>
 ///       One pack as it is: the hardware check.
 ///   sprite-sender report
-///       Connect, print the device's report, leave.
+///       Connect, print the device's report as one line on stdout, leave.
 ///   sprite-sender colours --config <sender.json> [--count N]
 ///       The colours the sprite on the device shows most, from the GIF the
 ///       state names (the one tried last) and its back view when the
@@ -24,9 +24,9 @@ import SpriteSenderCore
 ///       slots 0.. Nothing is sent.
 ///
 /// Exit codes: Exit.swift. Nothing it prints names a GIF or the sprite, but
-/// some of it can point to the GIF: the log's lines (Log.swift) and the
-/// colours line, which sprite_colours.py gives anyone who runs it over the
-/// same public collection. So none of it goes anywhere public.
+/// some of it can point to the GIF: the log's lines and the report (Log.swift),
+/// and the colours line, which sprite_colours.py gives anyone who runs it over
+/// the same public collection. So none of it goes anywhere public.
 @main
 enum Main {
     static let version = "0.1.0"
@@ -84,7 +84,7 @@ enum Main {
         let candidates = Rotation.candidates(entries, range: config.range)
         let last = fm.contents(atPath: config.stateFile.path).flatMap(Rotation.number(inState:))
         guard let chosen = Rotation.next(after: last, in: candidates) else {
-            Exit.failure(config.range == nil ? "the front directory has no <number>.gif" : "the front directory has no <number>.gif in the range")
+            Exit.failure("the front directory has no <number>.gif\(config.range == nil ? "" : " in the range") (ASCII digits from 1, no leading zero)")
         }
         // Neither the chosen GIF's number, which names the subject
         // (Log.swift), nor what gives it: the range's bounds or a missing
@@ -109,20 +109,19 @@ enum Main {
         do {
             pack = try Packer.pack(front: front, back: back, name: choice.name)
         } catch {
-            Exit.failure("the converter refused the GIF: \(error)")
+            Exit.failure("no pack: \(error)")
         }
         guard !pack.isEmpty else { Exit.failure("the converter wrote an empty pack") }
-        Log.line("pack: \(pack.count) bytes, \(back == nil ? 1 : 2) animations")
+        Log.line("pack: \(pack.count) bytes, \(back == nil ? "1 animation" : "2 animations")")
         if dryRun {
             Exit.ok()
         }
         Sender(payload: pack).run()
     }
 
-    /// The GIF the state names is the sprite on the device, unless its
-    /// transfer failed today (the state moves before the transfer, Rotation):
-    /// then yesterday's sprite plays and the caller, which runs this after a
-    /// daily that succeeded, never asks.
+    /// The GIF the state names is the sprite on the device only after a daily
+    /// that succeeded (the state moves before the transfer, Rotation), so that
+    /// is when the caller runs this.
     static func colours(configPath: String, count: Int?) -> Never {
         let config = config(at: configPath)
         guard let last = FileManager.default.contents(atPath: config.stateFile.path).flatMap(Rotation.number(inState:)) else {

@@ -39,13 +39,16 @@ final class Sender: NSObject {
     private var steps: [Transfer.Step] = []
     private var sending = false
     private var finished = false
+    /// BEGIN is on its way or answered: from there on the device too takes a
+    /// disconnect for a transfer cut short (Report.Result.disconnected).
+    private var begun = false
     private var onWrite: (() -> Void)?
     private var onReport: ((Report) -> Void)?
     private var started = Date()
     private var beginAt = Date()
     private var deadline: DispatchWorkItem?
 
-    /// nil: connect, read the report, print it, leave.
+    /// nil: connect, read the report, print it on stdout, leave.
     init(payload: Data?) {
         self.payload = payload
         super.init()
@@ -102,12 +105,13 @@ final class Sender: NSObject {
 
     private func connected() {
         read { r in
-            Log.line("report at connect: \(r.line)")
             guard let payload = self.payload else {
+                print(r.line)
                 self.exitCode = 0
                 self.leave(code: 0)
                 return
             }
+            Log.line("report at connect: \(r.line)")
             guard r.isIdle else {
                 Exit.failure("the device is in a transfer")
             }
@@ -131,6 +135,7 @@ final class Sender: NSObject {
     }
 
     private func begin() {
+        begun = true
         arm(seconds: Self.transferSeconds, "the transfer did not finish")
         beginAt = Date()
         write(Transfer.begin(length: payload!.count)) {
@@ -224,7 +229,8 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
         if finished {
             exit(exitCode)
         }
-        Exit.failure("disconnected during the transfer: \(error.map { "\($0)" } ?? "no error")")
+        let phase = begun ? "during the transfer" : payload == nil ? "before the report was read" : "before the transfer"
+        Exit.failure("disconnected \(phase): \(error.map { "\($0)" } ?? "no error")")
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
@@ -238,7 +244,7 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
         control = service.characteristics?.first { $0.uuid == Self.controlUUID }
         data = service.characteristics?.first { $0.uuid == Self.dataUUID }
         guard control != nil, data != nil else {
-            Exit.failure("the sprite receiver service lacks its characteristics: \(error.map { "\($0)" } ?? "")")
+            Exit.failure("the sprite receiver service lacks its characteristics: \(error.map { "\($0)" } ?? "none discovered")")
         }
         connected()
     }
@@ -263,7 +269,7 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
             Exit.failure("the report could not be read: \(error)")
         }
         guard let value = characteristic.value, let report = Report(value) else {
-            Exit.failure("no report of version \(Report.version) from the device (\(characteristic.value?.count ?? 0) bytes): \(error.map { "\($0)" } ?? "")")
+            Exit.failure("no report of version \(Report.version) from the device (\(characteristic.value?.count ?? 0) bytes)")
         }
         let then = onReport
         onReport = nil
