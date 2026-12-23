@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 #
 # Display defaults for the Prospector hardware (Waveshare 1.69" 240x280 ST7789V
-# over SPI3, RGB565, landscape). Values follow prospector-zmk-module v2.2.3
-# boards/shields/prospector_scanner/Kconfig.defconfig, which the same panel
-# runs on. What the shield conf sets (the display switch, the status screen
-# choice, the draw buffers) is not repeated here.
+# over SPI3, RGB565, landscape). Values follow t-ogura/prospector-zmk-module
+# v2.2.3 boards/shields/prospector_scanner/Kconfig.defconfig, which the same
+# panel runs on. What the shield conf sets (the display switch, the status
+# screen choice, the draw buffers) is not repeated here.
 
 if SHIELD_PROSPECTOR
 
@@ -36,9 +36,9 @@ config LV_COLOR_16_SWAP
 # The LVGL pool (sys_heap). A sprite's player keeps one allocation in it for
 # the whole run (its canvas and dictionary, two bytes a pixel at most), next
 # to the screen's widgets and draw tasks; CMakeLists.txt holds the estimate
-# and checks a GIF against this value at build time. 64 KiB holds any GIF of
-# the sprite box at 4 bits a pixel (276x170: 46,920 bytes) and about 200x140
-# at 8; the 88 KiB of the gifdec player took a logging build to 89.71% of RAM.
+# and checks a GIF against this value at build time, and src/sprite.c refuses a
+# received pack that does not fit when it opens it. 64 KiB holds any GIF of the
+# sprite box at 4 bits a pixel (276x170: 46,920 bytes) and about 200x140 at 8.
 config LV_Z_MEM_POOL_SIZE
     default 65536 if BEACON_SPRITE
     default 49152
