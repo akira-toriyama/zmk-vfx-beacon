@@ -32,17 +32,27 @@
  *   stays.
  * - Creation time: the set is created from a settings commit handler at
  *   commit priority 1, which runs on the main thread inside ZMK's
- *   settings_load() (app/src/main.c) after every priority-0 commit: 'bt' has set BT_DEV_READY and the identity
- *   (before it, create returns -EAGAIN) and ZMK's 'ble' has made its first
- *   bt_le_adv_start(). The host's adv_new() is not thread safe (zephyr
- *   subsys/bluetooth/host/adv.c), so the create must not overlap that first
- *   start. The handler only kicks the work queue below. It is registered after
- *   bt_enable() (ZMK: APPLICATION 50), whose settings_init() drops earlier
- *   dynamic handlers. Without CONFIG_SETTINGS nothing commits, hence the
- *   Kconfig dependency.
- * - Own work queue: bt_le_ext_adv_set_data() is a synchronous HCI command,
- *   and the host flags blocking calls from the system work queue for removal
- *   (hci_core.c, the k_sys_work_q check in bt_hci_cmd_send_sync()).
+ *   settings_load() (app/src/main.c) after every priority-0 commit: 'bt' has
+ *   set BT_DEV_READY and the identity (before it, create returns -EAGAIN) and
+ *   ZMK's 'ble' has made its first bt_le_adv_start(). The handler only kicks
+ *   the work queue below. It is registered after bt_enable() (ZMK: APPLICATION
+ *   50), whose settings_init() drops earlier dynamic handlers. Without
+ *   CONFIG_SETTINGS nothing commits, and without CONFIG_ZMK_BLE nothing calls
+ *   bt_enable(), hence the Kconfig dependencies.
+ * - Creation under k_sched_lock(): the host's adv_new() (zephyr
+ *   subsys/bluetooth/host/adv.c) takes the first free set of the pool without a
+ *   lock, and ZMK's bt_le_adv_start() calls it again whenever its own set has
+ *   ended (after a disconnect, a change of profile, restart_zmk_adv()). With
+ *   the scheduler locked no thread runs between that test and the claim; while
+ *   the create waits for the controller the others run. The other way round,
+ *   this thread's priority is too low to interrupt ZMK's call.
+ * - Own work queue, at the lowest application priority: while somebody types,
+ *   the tick sends a synchronous HCI command (bt_le_ext_adv_set_data()) with
+ *   every key press. On the system work queue, where ZMK processes the key
+ *   events, the host would send it in place and wait there for the controller
+ *   (hci_core.c, bt_hci_cmd_send_sync()). A few such calls a connection may run
+ *   there: ZMK's own advertising (app/src/ble.c), the observer's scan
+ *   (status_observer.c) and the receiver's advertising (ble_receiver.c) do.
  * - Address: a per-set non-resolvable private address, generated at start
  *   and never rotated (no BT_PRIVACY). The observer does not look at it.
  * - On any failure the set is deleted and recreated 500 ms later, so a retry
@@ -214,7 +224,9 @@ static int start_set(void) {
         return -EAGAIN;
     }
 
+    k_sched_lock();
     int err = bt_le_ext_adv_create(&adv_param, NULL, &adv);
+    k_sched_unlock();
     if (err) {
         LOG_ERR("create failed (%d)", err);
         adv = NULL;
