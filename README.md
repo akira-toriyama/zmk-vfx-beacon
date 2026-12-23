@@ -1,17 +1,39 @@
 # zmk-vfx-beacon
 
-A [ZMK](https://zmk.dev) module for both ends of one status advertisement:
-the **Prospector Dongle**, a Seeed XIAO nRF52840 with a Waveshare 1.69"
+A [ZMK](https://zmk.dev) module for a Prospector that shows a keyboard's
+battery as an HP bar under a sprite without connecting to the keyboard, and
+for the keyboard's side that broadcasts it.
+
+The **Prospector Dongle** is a Seeed XIAO nRF52840 with a Waveshare 1.69"
 240x280 LCD (the
-[beekeeb pre-soldered Prospector](https://shop.beekeeb.com/products/pre-soldered-prospector-zmk-dongle))
-that sits next to a keyboard and shows its battery as an HP bar under a
-sprite, and the broadcaster that sends the advertisement from the keyboard's
-central, the device that runs the keymap: a split's central (a half or a
-dongle), or the keyboard itself when it is not a split. The Prospector Dongle
-listens passively for the keyboard and advertises connectably for the
-sprite, which a Mac can swap over BLE; it never pairs. Its USB-C carries
-power and one serial port, used to reflash it, to take a picture of its
-screen and, in a logging build, for its log.
+[beekeeb pre-soldered Prospector](https://shop.beekeeb.com/products/pre-soldered-prospector-zmk-dongle)).
+It sits next to the keyboard and listens passively for its status
+advertisement. The module's broadcaster sends that advertisement from the
+keyboard's central, the device that runs the keymap: a split's central (a
+half or a dongle), or the keyboard itself when it is not a split. The
+Prospector Dongle also advertises connectably for the sprite, which a Mac can
+swap over BLE; it never pairs. Its USB-C carries power and one serial port,
+used to reflash it, to take a picture of its screen and, in a logging build,
+for its log. The reflash starts when a host sets that port to 1200 baud. A
+keyboard can take the same entry into its UF2 bootloader, without the screen
+or the broadcaster (`CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD`; Then, as you want
+them, below).
+
+It fits a keyboard when all of these hold:
+
+- The keyboard's config builds against ZMK `main` (Zephyr 4.1, LVGL 9), not
+  the `v0.3` release that ZMK's config template pins. The whole config moves
+  to `main`, so every other module in it builds against `main` too (The least,
+  step 1).
+- The keyboard's central has Bluetooth (step 2).
+- The Prospector Dongle is a device of its own beside the keyboard. A
+  Prospector that is a keyboard's dongle today, as other Prospector modules
+  make it, hands that role to another central first (step 3).
+
+The broadcaster has run on hardware only on a USB-powered dongle with no
+Bluetooth host. On a central half, on a keyboard that is not a split, next to
+a host over Bluetooth and on battery it is built, not tried (The status
+advertisement, below).
 
 The name: a beacon shows others where you are; a lantern lights what is at
 hand. The sibling module
@@ -45,23 +67,49 @@ per-key LEDs, is the lantern.
        path: config
    ```
 
-   The module needs ZMK `main` (Zephyr 4.1, LVGL 9): it is built against
-   `main` only, and ZMK's config template pins the `v0.3` release (Zephyr
-   3.5, LVGL 8), where it is untried (its sources use Zephyr 4.1 and LVGL 9
-   APIs, and the Prospector Dongle's board name exists on `main` only), so a
-   config made from the template moves `defaults: revision: v0.3` to `main`
-   as above, calls ZMK's workflow at `main` too (Building it with ZMK's CI,
-   below) and names `build.yaml`'s boards as `main` does, each with its `zmk`
-   variant: `nice_nano_v2` is `nice_nano/nrf52840/zmk` there and
-   `seeeduino_xiao_ble` is `xiao_ble/nrf52840/zmk` (ZMK's Zephyr 4.1 post,
-   https://zmk.dev/blog/2025/12/09/zephyr-4-1); `main` has no `nice_nano_v2`,
-   and its workflow stops a board built without its `zmk` variant (`Missing
-   ZMK Compat`), the template's own `nice_nano` included. `revision` is a
-   commit of this repository's `main` (a release
-   tag names one as well; v0.1.0 predates most of this page). Build both
-   ends from one commit: they share the payload's layout (The status
-   advertisement, below), and the Prospector Dongle shows no data for a
-   broadcaster of another version.
+   The module is built against ZMK `main` (Zephyr 4.1, LVGL 9) only: its
+   sources use Zephyr 4.1 and LVGL 9 APIs, and the Prospector Dongle's board
+   name exists on `main` only.
+   [ZMK's config template](https://github.com/zmkfirmware/unified-zmk-config-template)
+   pins the `v0.3` release (Zephyr 3.5, LVGL 8), where the module is untried,
+   so a config made from the template takes three edits:
+
+   - `config/west.yml`: `revision: main` on the `zmk` project, as above, in
+     place of the template's `defaults:`, whose `revision: v0.3` holds for
+     every project that names none. Give each other project a `revision` of
+     its own.
+   - `.github/workflows/build.yml`: ZMK's workflow at `main` too (Building it
+     with ZMK's CI, below).
+   - `build.yaml`: each board by its name on `main`, with its `zmk` variant:
+     `nice_nano_v2` is `nice_nano//zmk` there and `seeeduino_xiao_ble` is
+     `xiao_ble//zmk`
+     ([ZMK's Zephyr 4.1 post](https://zmk.dev/blog/2025/12/09/zephyr-4-1)).
+     The `//` leaves out the board's only SoC. This page writes it out,
+     `nice_nano/nrf52840/zmk` and `xiao_ble/nrf52840/zmk`, for the same
+     targets, because ZMK's workflow names each image after the board as
+     `build.yaml` spells it (step 4, below). `main` has no `nice_nano_v2`, and
+     its workflow stops a board built without its `zmk` variant (`Missing ZMK
+     Compat`), the template's own `nice_nano` included.
+
+   The module's `revision` is a commit of this repository's `main`, which this
+   page describes, and not the release v0.1.0. The status payload of v0.1.0
+   has another layout, so neither of its ends works with one built from a
+   later commit. Its broadcaster builds on a split's central only, and it has
+   no `CONFIG_BEACON_OWN_BATTERY_*`, `CONFIG_BEACON_SPRITE_RECEIVE` or
+   `CONFIG_BEACON_SCREEN_OFF_AFTER_S`, so a conf that sets one of them fails
+   the build. Build both ends from one commit: they share the payload's layout
+   (The status advertisement, below), and the Prospector Dongle shows no data
+   for a broadcaster of another version.
+
+   ZMK `main` moves under a config, and a change there can break a build that
+   passed. ZMK's workflow then suggests pinning a release, which this module
+   cannot take: the newest, `v0.3`, has Zephyr 3.5. Pin a pair of commits that
+   built instead. In the last green run of this repository's
+   [Build workflow on `main`](https://github.com/akira-toriyama/zmk-vfx-beacon/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess),
+   the summary of each build job names the ZMK commit and the
+   `zmk-vfx-beacon` commit that it built. Set the `zmk` project's `revision`
+   and the workflow's `@main` to the first, and this module's `revision` to
+   the second. To follow ZMK again, set the first two back to `main`.
 
 2. The keyboard: three lines in the central's own conf, the central half's
    (`config/corne_left.conf` for ZMK's Corne, whose left half is the
@@ -141,23 +189,67 @@ per-key LEDs, is the lantern.
    ```
 
    The hardware is the Prospector's: a Seeed XIAO nRF52840 driving the
-   Waveshare 1.69" ST7789V panel over SPI, with the backlight on D6 (P1.11);
-   the pin mapping and the panel parameters are prospector-zmk-module's (the
-   shield's `prospector.overlay`), and the beekeeb pre-soldered unit is the
-   one it has run on. The shield is a display and nothing else: its conf
-   turns ZMK's split, Bluetooth HID and USB HID off, so the device is never
-   a split central, a split peripheral or a keyboard (its one BLE peripheral
-   role is the sprite receiver's), and `prospector` is never a
+   Waveshare 1.69" ST7789V2 panel over SPI, with the backlight on D6 (P1.11).
+   The pin mapping and the panel parameters are those of
+   [t-ogura's prospector-zmk-module](https://github.com/t-ogura/prospector-zmk-module)
+   v2.2.3 (the shield's `prospector.overlay`), and the beekeeb pre-soldered
+   unit is the one it has run on. The shield is a display and nothing else:
+   its conf turns ZMK's split, Bluetooth HID and USB HID off, so the device is
+   never a split central, a split peripheral or a keyboard (its one BLE
+   peripheral role is the sprite receiver's), and `prospector` is never a
    second shield of a keyboard's build (its conf would turn the keyboard's
    split off, and its scan and its advertising would take what a central
-   needs; read from the code). A Prospector that is today a keyboard's
-   dongle, as other Prospector modules make it, needs another central first:
-   a dongle, or a central half (a keyboard that is not a split is its own).
-   A `config/prospector.conf` in the
-   config repository overrides any line of the shield's own
-   `prospector.conf` (Then, as you want them, below); none is needed. The
-   screen itself is `CONFIG_BEACON_SCREEN`, which the shield turns on;
-   another display device that is not a keyboard can take it in its own
+   needs; read from the code).
+
+   A Prospector that is a keyboard's dongle today, as
+   [carrefinho's prospector-zmk-module](https://github.com/carrefinho/prospector-zmk-module)
+   makes it, runs that keyboard's keymap. Give the keyboard another central
+   before you flash the Prospector with `prospector`, in one of two ways:
+
+   - Undongle the keyboard: remove the cmake-args that made its parts
+     peripherals (`-DCONFIG_ZMK_SPLIT=y -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n` on
+     [ZMK's dongle page](https://zmk.dev/docs/hardware-integration/dongle)).
+     A split's central half is then the central again, and a keyboard that is
+     not a split is its own.
+   - Build the keyboard's dongle shield for another board, without
+     `prospector_adapter`.
+
+   Step 2's lines go into the new central's conf. Before the new firmware,
+   flash ZMK's `settings_reset` image onto every part of the keyboard, the new
+   central included; after it, have every host forget the keyboard and pair it
+   again
+   ([ZMK's reset procedure](https://zmk.dev/docs/troubleshooting/connection-issues#reset-split-keyboard-procedure)).
+   A part that keeps its bond with the Prospector advertises to the Prospector
+   alone, and the new central never finds it. When the new central is a
+   dongle, switch the left half on first: the first half that a dongle hears
+   fills the left battery byte (The status advertisement, below). The
+   Prospector needs no reset, since its image keeps no Bluetooth settings.
+   These steps are ZMK's; they are not tried with this module.
+
+   The shield needs no conf in the config repository. A
+   `config/prospector.conf` there overrides any line of the shield's own
+   `prospector.conf` (Then, as you want them, below). ZMK chooses the files of
+   `config/` by the names of the shield and the board, which has two effects:
+
+   - Files named for the board, or `default`, reach this build too.
+     `config/xiao_ble.conf` and then `config/default.conf` merge after
+     `config/prospector.conf` and win over it, so a `CONFIG_ZMK_BLE=y` in one
+     of them turns ZMK's keyboard Bluetooth back on. Of
+     `config/prospector_xiao_ble.overlay`, `config/prospector.overlay`,
+     `config/xiao_ble.overlay` and `config/default.overlay`, the first that
+     exists is applied over the shield's overlay. A `config/xiao_ble.keymap`
+     replaces the shield's keymap. So name the files of a keyboard or a dongle
+     on a XIAO BLE for its shield, never for the board or `default`.
+   - `config/prospector.conf` and `config/prospector.overlay` also reach every
+     shield whose name starts with `prospector_`, such as the
+     `prospector_adapter` and `prospector_scanner` of other Prospector
+     modules. In a repository that builds one of those too, give this target
+     its Kconfig lines as `cmake-args: -DCONFIG_...` in its `build.yaml` entry,
+     and leave out the overlays below: a `prospector_adapter` build stops at
+     `&st7789v`, a label it does not have.
+
+   The screen itself is `CONFIG_BEACON_SCREEN`, which the shield turns on.
+   Another display device that is not a keyboard can take it in its own
    conf, with ZMK's custom status screen and Bluetooth, and the screen's
    options follow it (the option's help says what each needs; read from the
    code: the shield is the only display it has run on).
@@ -173,11 +265,11 @@ per-key LEDs, is the lantern.
    serial port to 1200 baud on purpose (`stty -f <its port> 1200` on macOS,
    the port found by its product string) reboots it into the bootloader
    with no hands on the device, and the copy is the same (The serial port,
-   below). `XIAO-SENSE` is the factory bootloader's volume name (the XIAOs this
-   module has run beside mount so too; Adafruit's upstream build for the
-   plain XIAO nRF52840 names it `XIAO-BOOT`): put one XIAO in its bootloader
-   at a time. The keyboard's central is flashed as its board says; with the
-   1200 baud entry (Then, as you want them, below) it takes the same touch.
+   below). `XIAO-SENSE` is the factory bootloader's volume name (Adafruit's
+   upstream build for the plain XIAO nRF52840 names it `XIAO-BOOT`): put one
+   XIAO in its bootloader at a time. The keyboard's central is flashed as its
+   board says; with the 1200 baud entry (Then, as you want them, below) it
+   takes the same touch.
 
    Until the keyboard broadcasts, the screen shows a grey `HP` and `--/100`,
    with an empty name row and nothing above it (this image has no sprite
@@ -199,32 +291,59 @@ per-key LEDs, is the lantern.
   a repository: a local build with the GIF embedded,
   `./scripts/build.sh --sprite <gif>` (Building this repository, below); a
   GitHub Actions run that embeds it, with neither a Mac nor Docker (A sprite
-  image from GitHub Actions, below); or the default image's sprite room,
-  which the Mac sprite sender writes over BLE, the image unchanged
-  (Swapping the sprite over BLE and The sprite sender, below).
+  image from GitHub Actions, below); or the sprite room, a flash partition that
+  the Mac sprite sender writes over BLE and a reflash leaves alone, whose pack
+  the default image plays (Swapping the sprite over BLE and The sprite sender,
+  below). Only a pack in the sprite room can have a back view (The sprite,
+  below).
 - **No receiver: `CONFIG_BEACON_SPRITE_RECEIVE=n`** in
   `config/prospector.conf`. With the receiver on (the default), anyone in
   range can connect, replace the sprite and read the name of the sprite
   playing (no pairing, no encryption), and the status pauses while they stay
-  connected; with it off the device only
-  listens and never transmits over BLE, the sprite sender cannot reach it,
-  and an embedded pack may take the flash the receiver would (about 150 KB
-  in place of about 80 KB).
+  connected. With it off the device only listens and never transmits over BLE,
+  and the sprite sender cannot reach it. The sprite room is not read either: a
+  pack in it stays in flash, unplayed, until an image with the receiver runs
+  again. Only an embedded pack plays, so an image built without
+  `CONFIG_BEACON_SPRITE_GIF`, your config's CI image among them, shows the HP
+  bar alone, with no sprite and no name row.
+
+  The embedded pack may take the flash that the receiver would: about 150 KB
+  in place of about 80 KB. The shield's overlay still keeps the sprite room's
+  384 KiB out of the code partition. A `config/prospector.overlay` gives them
+  back to the code, and the pack may then be about 540 KB (built, not tried on
+  hardware):
+
+  ```dts
+  &code_partition {
+      reg = <0x00027000 0x000b9000>;
+  };
+
+  /delete-node/ &sprite_partition;
+  ```
+
+  The receiver needs that partition, so such an image cannot turn it on. A pack
+  above about 150 KB reaches into the room and overwrites the pack there: back
+  on the default image, no sprite plays until the sender writes one.
 - **The screen-off time: `CONFIG_BEACON_SCREEN_OFF_AFTER_S`** (default 300,
   seconds without a key press; 0 keeps the screen lit).
 - **The brightness: `CONFIG_BEACON_BACKLIGHT_BRIGHTNESS`** (default 80,
   percent). A lit screen has that one brightness: the shield reads no
   ambient light sensor and no touch panel (the beekeeb unit has no sensor
   and its panel is not wired; on a unit that has them, both go unused).
-- **The panel's clock.** The panel's SPI runs at 32 MHz, above the ST7789V
-  data sheet's write cycle, as is the 20 MHz fallback (16 MHz effective).
-  Should the panel show noise, a `config/prospector.overlay`, which ZMK
-  applies over the shield's, sets `mipi-max-frequency` to 20 MHz (read from
-  the code, not tried):
+- **The panel's clock.** The panel's SPI runs at 32 MHz. Waveshare names the
+  panel's controller
+  [ST7789V2](https://www.waveshare.com/wiki/1.69inch_Touch_LCD_Module), whose
+  data sheet allows a write clock of 62.5 MHz (a cycle of at least 16 ns); the
+  data sheet of the ST7789V allows 15 MHz (66 ns). Should the panel show
+  noise, a `config/prospector.overlay`, which ZMK applies over the shield's,
+  lowers the clock. The SPI runs at the highest of 32, 16, 8, 4, 2 and 1 MHz
+  that is not above `mipi-max-frequency`, so 16 MHz is the first step down,
+  and 8 MHz the first within the ST7789V's limit, each with slower redraws
+  (read from the code, not tried):
 
   ```dts
   &st7789v {
-      mipi-max-frequency = <20000000>;
+      mipi-max-frequency = <16000000>;  /* or <8000000> */
   };
   ```
 
@@ -251,10 +370,10 @@ per-key LEDs, is the lantern.
 
 A config repository made from
 [ZMK's template](https://github.com/zmkfirmware/unified-zmk-config-template)
-builds with ZMK's reusable workflow, the module included, once its
-`config/west.yml` is the one above, its `.github/workflows/build.yml` calls
-the workflow at `main`, as the manifest tracks ZMK `main`, and its
-`build.yaml` names the boards as `main` does (step 1 of The least):
+builds with ZMK's reusable workflow, the module included, once it has the
+three edits of step 1 of The least. Its `.github/workflows/build.yml` calls the
+workflow at the ZMK revision that the manifest names, `main` or the commit of a
+pinned pair:
 
 ```yaml
 jobs:
@@ -283,14 +402,14 @@ ZMK's (Building this repository, below).
 
 ## Pokémon sprites
 
-A Pokémon above the HP bar is what most people will want, and this section
-is how to get one there. The pictures are not in this repository, its CI,
-its releases or the template repository, and never will be: each person
-fetches them for their own device, from the public sources below, and
-nothing made from them (a sprite pack, an image with a sprite embedded, a
-run's artifact, a picture of the screen) is for publishing. A check on every
-pull request here, the picture ban, keeps a picture out of this repository
-by its first bytes, its name and its path.
+A Pokémon above the HP bar takes a picture that you fetch yourself, for your
+own device, from the public sources below. The pictures are not in this
+repository, its CI, its releases or the Actions route's template repository,
+[prospector-sprite-template](https://github.com/akira-toriyama/prospector-sprite-template),
+and never will be. Nothing made from them (a sprite pack, an image with a
+sprite embedded, a run's artifact, a picture of the screen) is for publishing.
+A check on every pull request here, the picture ban, keeps a picture out of
+this repository by its first bytes, its name and its path.
 
 The pictures are [PokeAPI/sprites](https://github.com/PokeAPI/sprites)'
 Black/White animated sprites, `<number>.gif` under
@@ -302,17 +421,19 @@ up, a form's id); the names are
 with are `DEFAULTS` in `tools/sprite_fetch.py`. The sprites are © The Pokémon
 Company (PokeAPI/sprites' `LICENCE.txt`); the names come from a BSD-3-Clause
 data set; Pokémon and the Pokémon character names are trademarks of
-Nintendo. Build the image, or send the
-sprite, for your own device and your own use; do not publish the artifact,
-the firmware or anything made from the pictures, and keep a repository that
-builds with them private.
+Nintendo. This module is not affiliated with, endorsed or sponsored by
+Nintendo, Creatures Inc., GAME FREAK inc. or The Pokémon Company. Build the
+image, or send the sprite, for your own device and your own use; do not publish
+the artifact, the firmware or anything made from the pictures, and keep a
+repository that builds with them private.
 
 Three routes, by what you have (Then, as you want them: a sprite, above):
 
 - **Neither a Mac nor Docker: a GitHub Actions run.** The template repository
   builds an image with the sprite of one number embedded, named in English or
   katakana (A sprite image from GitHub Actions, below). One sprite an image:
-  another sprite is another run and another flash.
+  another sprite is another run and another flash. The sprite is the front view
+  alone and does not turn while a modifier is held (The sprite, below).
 - **Docker: a local build.** `python3 tools/sprite_fetch.py --number <n>
   --lang en --out <dir>` fetches the number's GIF as `<dir>/sprite.gif` and writes
   its name into `<dir>/sprite.conf` (`--lang ja` for the katakana name, as the
@@ -322,10 +443,12 @@ Three routes, by what you have (Then, as you want them: a sprite, above):
   Keep `<dir>` outside every repository (a clone of this one ignores the
   files the tool writes there), and keep both commands' output out of anything
   public: it can point to the GIF (Limits, below).
-  The image keeps the receiver, so the embedded pack is bounded at about
-  80 KB (Limits, below), and a pack in the sprite room plays in its place.
+  The image keeps the receiver, so the embedded pack, the front view alone, is
+  bounded at about 80 KB (Limits, below), and a pack in the sprite room plays
+  in its place.
 - **A Mac: the sprite sender.** The image stays as it is and the sprite
   changes over BLE, a different one every morning from a LaunchAgent, below.
+  This is the one route with the back view.
 
 ### The Mac route
 
@@ -333,7 +456,7 @@ What it takes, beyond The sprite sender, below:
 
 - **A device with the receiver**: the default image, the one your config's
   CI builds (The least, steps 3 and 4) or `./scripts/build.sh prospector`
-  (no published release has the receiver yet: v0.1.0 predates it). The
+  (not the image of the release v0.1.0, which has no receiver). The
   Actions route's image has no receiver, so a device that runs it is flashed
   with the default image first, and the room, which that image left alone,
   plays again.
@@ -600,9 +723,11 @@ name row). A transparent margin in the GIF is cut off when the pack is made, so
 the drawing is the pixels the GIF inks, at whichever size the GIF padded them
 to. The pack comes from one of two places: the sprite room in flash, where a
 Mac put it over BLE (Swapping the sprite over BLE, below), or the image, when
-`CONFIG_BEACON_SPRITE_GIF="<absolute path>"` made the build convert a GIF and
-embed the pack. At boot the room's pack plays when it is whole, else the
-embedded one, else nothing until a pack arrives.
+`CONFIG_BEACON_SPRITE_GIF="<absolute path>"` made the build convert that one
+GIF, the front view, and embed the pack. At boot an image with the receiver
+plays the room's pack when it is whole, else the embedded one, else nothing
+until a pack arrives. An image without the receiver plays the embedded one or
+nothing.
 
 While nobody types it plays at three quarters of the GIF's own tempo and stops
 only while the screen is off. While the keyboard is typed on it runs on the key
@@ -617,31 +742,32 @@ the tempo resumes from the frame shown; the sprite never steps back. As that
 frames before the tempo takes over. Every physical press counts once, at the
 press, whether or not a hold-tap or a combo later holds it back or consumes it.
 
-A pack with a back view (the pack section) shows it while a modifier is held
-on the keyboard and the front view otherwise. The keyboard reports a
-modifier once it is a hold: its keycode held 0.2 s (the broadcaster's fixed
-confirm time, never the keymap's tapping term), or a non-modifier key pressed
-while it is down. So a lone modifier key flips the sprite 0.2 s late. A
-mod-tap held alone sends its keycode at ZMK's hold decision and flips it 0.2 s
-after that (0.4 s after the press with ZMK's default `&mt`), or 0.2 s after
-the press when it holds while undecided, which then also flips on a tap held
-longer; a mod-tap whose hold another key decides flips it at once. A quick
-Shift+letter flips the sprite for about half a second; a release flips it
-back within an advertising interval or two. Each switch starts the other
-view from its first frame. Both views are drawn at one
-scale, the one at which the larger fills the space, so the switch changes
-the drawing's size but not its pixels'. A keyboard that falls silent for a
-second leaves the front view.
+A pack with a back view shows it while a modifier is held on the keyboard and
+the front view otherwise. Only a pack received over BLE has one: the sprite
+sender packs a GIF with its back view when the collection has it (The sprite
+sender, below), while a build embeds the front view alone, so an embedded
+sprite never turns. The keyboard reports a modifier once it is a hold: its
+keycode held 0.2 s (the broadcaster's fixed confirm time, never the keymap's
+tapping term), or a non-modifier key pressed while it is down. So a lone
+modifier key flips the sprite 0.2 s late. A mod-tap held alone sends its
+keycode at ZMK's hold decision and flips it 0.2 s after that (0.4 s after the
+press with ZMK's default `&mt`), or 0.2 s after the press when it holds while
+undecided, which then also flips on a tap held longer; a mod-tap whose hold
+another key decides flips it at once. A quick Shift+letter flips the sprite
+for about half a second; a release flips it back within an advertising
+interval or two. Each switch starts the other view from its first frame. Both
+views are drawn at one scale, the one at which the larger fills the space, so
+the switch changes the drawing's size but not its pixels'. A keyboard that
+falls silent for a second leaves the front view.
 
-The sprite draws itself: the player inflates the frame's picture into a
-packed canvas and scales it straight into the display buffer by nearest
-neighbour (`src/sprite.c`), and the panel's SPI runs at 32 MHz. Redrawing a
-sprite takes 27-51 ms, flush included, and inflating a picture 0.4-0.6 ms per
-1,000 pixels; a frame whose picture
-is already on the canvas costs nothing, and catching up after a slow render
-moves the frame index without decoding. 32 MHz is above the ST7789V data
-sheet's write cycle; should the panel show noise, the fallback is 20 MHz
-(16 MHz effective; Then, as you want them: the panel's clock).
+The sprite draws itself: the player inflates the frame's picture into a packed
+canvas and scales it straight into the display buffer by nearest neighbour
+(`src/sprite.c`), and the panel's SPI runs at 32 MHz. Redrawing a sprite takes
+27-51 ms, flush included, and inflating a picture 0.4-0.6 ms per 1,000 pixels;
+a frame whose picture is already on the canvas costs nothing, and catching up
+after a slow render moves the frame index without decoding. Should the panel
+show noise, a config can lower that clock (Then, as you want them: the panel's
+clock).
 
 Limits:
 
@@ -663,7 +789,9 @@ Limits:
 - An embedded pack must fit the image's flash next to the code: about 150 KB
   with the receiver off (`CONFIG_BEACON_SPRITE_RECEIVE=n`), about 80 KB with
   it (the code partition is 356 KiB, the sprite room cut from it;
-  `sprite_pack.py pack` prints a pack's bytes). One too large fails at the
+  `sprite_pack.py pack` prints a pack's bytes). With the receiver off, an
+  overlay that gives the room back to the code raises it to about 540 KB
+  (Then, as you want them: no receiver). One too large fails at the
   link, with ``region `FLASH' overflowed by N bytes``, not in CMake.
 - The GIF is a personal file and never enters a repository: build locally with
   `./scripts/build.sh --sprite <gif>` (`firmware/prospector-sprite.uf2`), or in
@@ -721,10 +849,9 @@ that waits for it (the report shows the interval) transfers at full speed.
 view, into a sprite pack (`.spk`): the distinct pictures the GIF shows, packed
 and deflated against the first, with the order and delays, the name, a length
 and a CRC-32. It is what the player plays, embedded by the build from
-`CONFIG_BEACON_SPRITE_GIF`, and the unit a sender writes over BLE;
-[docs/sprite-pack.md](docs/sprite-pack.md) explains the format and what was
-measured. Standard library Python 3.9 or
-later:
+`CONFIG_BEACON_SPRITE_GIF` with no back view, and the unit a sender writes
+over BLE; [docs/sprite-pack.md](docs/sprite-pack.md) explains the format and
+what was measured. Standard library Python 3.9 or later:
 
 ```sh
 python3 tools/sprite_pack.py pack --name <text> -o <out.spk> <front.gif> [<back.gif>]
@@ -848,12 +975,12 @@ after every build. A pack shows about a tenth of a second a KB after BEGIN.
 
 ### A sprite image from GitHub Actions
 
-Without a Mac or Docker, a sprite image comes out of a GitHub Actions run:
-the reusable workflow `.github/workflows/prospector-sprite.yml` of this
-repository fetches one GIF and its name and builds `prospector-sprite.uf2`
-with them embedded, in the caller's run, where alone the picture exists (this
-repository's CI and release never carry one, and never call it). Three steps,
-from the template repository
+Without a Mac or Docker, a sprite image comes out of a GitHub Actions run: the
+reusable workflow `.github/workflows/prospector-sprite.yml` of this repository
+fetches one GIF, the front view, and its name and builds
+`prospector-sprite.uf2` with them embedded, in the caller's run, where alone
+the picture exists (this repository's CI and release never carry one, and
+never call it). Three steps, from the template repository
 [prospector-sprite-template](https://github.com/akira-toriyama/prospector-sprite-template):
 
 1. Make a repository from the template ("Use this template"), **private**: the
@@ -881,15 +1008,17 @@ enters this repository, the template or any release.
 The image is for a device that gets its sprites this way. It has no receiver
 (`CONFIG_BEACON_SPRITE_RECEIVE=n`): it neither advertises nor connects, so the
 sprite sender cannot reach it, the sprite room's pack is left alone and the
-embedded one plays, and the pack may take the flash the receiver would
-(Limits, above: about 150 KB). Its screen never turns off
+embedded one plays, without a back view, and the pack may take the flash the
+receiver would (Limits, above: about 150 KB). Its screen never turns off
 (`CONFIG_BEACON_SCREEN_OFF_AFTER_S=0`), keyboard heard or not, so the sprite
 shows before the broadcaster is set up on the keyboard (The least, above). The
 `extra_conf` input appends Kconfig lines to its `prospector.conf`
-(`CONFIG_BEACON_SCREEN_OFF_AFTER_S=300` for the five minutes, say). The
-firmware is built from ZMK `main` and `zmkfirmware/zmk-build-arm:stable` as
-they are at the time of the run: the picture and its name are pinned by the
-inputs' commits, the rest moves with ZMK.
+(`CONFIG_BEACON_SCREEN_OFF_AFTER_S=300` for the five minutes, say), and
+`extra_overlay` is its `prospector.overlay` (the panel's clock, or the sprite
+room's flash for a larger pack: Then, as you want them). The firmware is built
+from ZMK `main` and `zmkfirmware/zmk-build-arm:stable` as they are at the time
+of the run: the picture and its name are pinned by the inputs' commits, the
+rest moves with ZMK.
 
 A private config repository of your own calls the same workflow from a job
 of its own, the workflow pinned by a commit of this repository (in a public
@@ -925,14 +1054,14 @@ taller) or the linker (``region `FLASH' overflowed``; Limits, above).
 
 | Path | What |
 | --- | --- |
-| `boards/shields/prospector/` | The shield: ST7789V panel over SPI3, PWM backlight on D6 (P1.11), a dummy kscan (ZMK needs one), one USB CDC ACM port and no HID device, with the status screen on (`CONFIG_BEACON_SCREEN`). `prospector.conf` holds the defaults a consumer can override. |
+| `boards/shields/prospector/` | The shield: ST7789V2 panel over SPI3, PWM backlight on D6 (P1.11), a dummy kscan (ZMK needs one), one USB CDC ACM port and no HID device, with the status screen on (`CONFIG_BEACON_SCREEN`). `prospector.conf` holds the defaults a consumer can override. |
 | `src/status_observer.c` | The BLE observer. It brings Bluetooth up itself (`CONFIG_ZMK_BLE=n` in the shield, so ZMK never advertises), scans passively without a duplicate filter, and reads each half's battery, the key press count and the modifiers held from the status payload. The scan pauses while the sprite receiver has a central connected. |
 | `src/ble_receiver.c` | `CONFIG_BEACON_SPRITE_RECEIVE`: advertises connectably, takes a sprite pack over one GATT service into the sprite room (the shield overlay's `sprite_partition`, 384 KiB), shows it, and gives it back at boot. The protocol is its header. |
 | `src/status_broadcaster.c` | `CONFIG_BEACON_STATUS_BROADCAST`: on the keyboard's central, a split's or the keyboard itself when it is not a split, sends the status payload as manufacturer data on a second, legacy, non-connectable advertising set next to ZMK's own, every 200 ms; a key press, a modifier confirmed as held (held 0.2 s, the broadcaster's fixed confirm time, or a non-modifier key pressed under it) and its release refresh the payload for the next advertising event. |
 | `src/status_payload.h` | The payload both sides share: 9 bytes, the prefix, the version, the two battery bytes, the key press counter and the modifier byte. |
 | `src/prospector_screen.c` | `CONFIG_BEACON_SCREEN`: ZMK custom status screen (LVGL 9), the HP bar along the bottom and the sprite above it, fed the observer's state every 500 ms; checks at compile time that an embedded GIF fits. |
 | `src/hp_bar.c`, `src/hp_bar.h` | The HP bar: `HP`, the bar with its value and, with the name row, the playing sprite's name on the row above; and the mapping of the payload's two batteries to its one level. |
-| `src/sprite.c`, `src/sprite_pack.c` | `CONFIG_BEACON_SPRITE`: the sprite pack player, with a tempo, eight frames per key press, one invalidation per changed picture, an endless loop, the back view while a modifier is held, and its own nearest-neighbour draw into the display buffer; it plays the room's pack, the embedded one or a received one, and names the HP bar. The pack's reader and inflater are plain C that also compiles on the host. |
+| `src/sprite.c`, `src/sprite_pack.c` | `CONFIG_BEACON_SPRITE`: the sprite pack player, with a tempo, eight frames per key press, one invalidation per changed picture, an endless loop, the back view of a pack that has one (a received pack) while a modifier is held, and its own nearest-neighbour draw into the display buffer; it plays the embedded pack and, with the receiver, the room's or a received one, and names the HP bar. The pack's reader and inflater are plain C that also compiles on the host. |
 | `src/bootloader_on_1200_baud.c` | `CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD`: setting the serial port to 1200 baud reboots the device into its UF2 bootloader. On by default for the shield; a keyboard's central turns it on in its conf (Then, as you want them). |
 | `src/screen_dump.c` | `CONFIG_BEACON_SCREEN_DUMP`: setting the serial port to 2400 baud makes the device render its screen once more and send it over the port, band by band, with a CRC-32. On by default for the shield. |
 | `src/screen_off.c` | `CONFIG_BEACON_SCREEN_OFF_AFTER_S`: fades the backlight out and blanks the panel once no key press has arrived for that long, and lights both at the next key press. The screen keeps being drawn while it is dark; only the sprite stands still. |
@@ -969,11 +1098,19 @@ not a split, with the first two
 that a change which breaks the broadcaster on stock ZMK fails here (CI also
 checks that every `CONFIG_` line of `config/<shield>.conf` took, since Zephyr
 only warns about one that does not), never attached to a release, never run
-on hardware. CI
-builds every `build.yaml` target on pull requests and on `main`, and once a
-week against the current ZMK `main`, nothing patched. Every push to `main`
-refreshes one rolling draft release with `prospector.uf2` attached, and it
-alone; publishing the draft by hand creates the tag.
+on hardware.
+
+CI builds every `build.yaml` target against ZMK `main` as it is at the time of
+the run, nothing patched: on pull requests, on pushes to `main`, and once a
+week, so that a ZMK change that breaks a target shows here without a push. The
+summary of each build job names the ZMK commit and the `zmk-vfx-beacon` commit
+that it built (The least, step 1).
+
+While a commit since the last release tag moves the version, every push to
+`main` refreshes one rolling draft release with `prospector.uf2` attached, and
+it alone. Until there is such a commit, there is no draft. Publishing the draft
+by hand creates the tag. A release's `prospector.uf2` pairs with a keyboard
+built from that release's tag (The least, step 1).
 
 ## The one consumer
 
