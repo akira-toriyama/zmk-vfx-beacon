@@ -173,14 +173,21 @@ class CLITest(unittest.TestCase):
             # The front counts twice the back: the front's blue (2/3 x 2) leads
             # the back's green (1), which leads the front's red (1/3 x 2).
             self.assertEqual(self.run_main([path, back]), (0, "0000FF 00FF00 FF0000 0000FF 00FF00\n", ""))
-            self.assertEqual(self.run_main(["--count", "2", path, back]), (0, "0000FF 00FF00\n", ""))
+            for args in (["--count", "2", path, back], [path, "--count", "2", back], [path, back, "--count", "2"]):
+                self.assertEqual(self.run_main(args), (0, "0000FF 00FF00\n", ""), args)
             for args in (["--count", "0", path], ["--count", "²", path], ["--count", "x", path], [],
                          [os.path.join(d, "none.gif")], [path, os.path.join(d, "none.gif")], [d], [path, d],
-                         [path, back, back]):
+                         [path, back, back], ["--count"], [path, "--count"], ["--count", path],
+                         ["--count=1", path], ["--colours", path], ["-" + path], ["-h"], ["--count", "1"]):
                 code, out, err = self.run_main(args)
                 self.assertEqual((code, out), (2, ""), args)
                 self.assertNotIn("a.gif", err, args)
                 self.assertNotIn("b.gif", err, args)
+            for args in (["--count"], [path, "--count"], ["--count", path]):
+                self.assertEqual(self.run_main(args)[2],
+                                 "sprite_colours: --count takes a whole number from 1\n", args)
+            for args in (["-h"], ["--count=1", path], ["-" + path]):
+                self.assertEqual(self.run_main(args)[2], sprite_colours.__doc__ + "\n", "the usage, no word of its own")
             for content in (b"not a gif", b"GIF89a\x03\x00\x01",
                             gif(2, 1, PAL4, [frame([0, 0], 2, 1, transparent=0)])):
                 with open(path, "wb") as f:
