@@ -70,8 +70,9 @@
 # 2 for bad usage (an unknown option or argument, a shield build.yaml does not
 # list, options that do not combine, a ZMK_WS that cannot be the workspace); 1
 # when a host tool is missing, Docker is not running, another run uses the
-# workspace, build.yaml yields no target or the GIF cannot be copied; a failed
-# build or copy exits with that command's status.
+# workspace, build.yaml yields no target or one without a plain board and
+# shield, or the GIF cannot be copied; a failed build or copy exits with that
+# command's status.
 #
 # Keep the output of a sprite build and its build.log out of anything public.
 # The GIF's size, CMake's "Sprite:" line (canvas, bits a pixel, colours,
@@ -230,7 +231,7 @@ while [ $# -gt 0 ]; do
     -*) die 2 "an unknown option (not printed: an option's value is the next argument; see --help)" ;;
     *:*)
       case "$arg" in
-        :* | *: | *[!A-Za-z0-9_/:-]* | *:*:*) die 2 "a <board>:<shield> argument needs both parts, letters, digits, '_', '-' and '/' (not printed)" ;;
+        :* | *: | *[!A-Za-z0-9_/:-]* | *:*:* | *:*/*) die 2 "a <board>:<shield> argument needs both parts, letters, digits, '_' and '-', with '/' in the board only (not printed)" ;;
       esac
       SHIELDS+=("$arg")
       ;;
@@ -345,6 +346,19 @@ else
   done
 fi
 [ ${#TARGETS[@]} -gt 0 ] || die 1 "no build targets (check build.yaml)"
+# The container empties build/<shield>$SUFFIX before each build, and without a
+# shield that is build/ itself, with every other build in it. It also splits the
+# targets at blanks, so an item with two shields, quotes or a comment after a
+# value names others than it says. The arguments passed their own check above.
+for row in "${TARGETS[@]}"; do
+  case "${row##*	}" in
+    "") die 1 "build.yaml: the item with board ${row%%	*} has no shield" ;;
+    *[!A-Za-z0-9_-]*) die 1 "build.yaml: the item with board ${row%%	*} needs one shield, unquoted and with nothing after it" ;;
+  esac
+  case "${row%%	*}" in
+    *[!A-Za-z0-9_/@.-]*) die 1 "build.yaml: the item with shield ${row##*	} needs one board, unquoted and with nothing after it" ;;
+  esac
+done
 if [ "$PROSPECTOR_ONLY" -eq 1 ]; then
   for row in "${TARGETS[@]}"; do
     [ "${row##*	}" = prospector ] || die 2 "a sprite and --logging build the prospector shield only, and this run has another target"
