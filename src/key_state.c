@@ -26,6 +26,11 @@
  *     which takes a longer tapping term than that.
  *   - hold-while-undecided-linger with it: the tap's own keycode goes down
  *     before the modifier comes up, and confirms it, so every tap shows.
+ * - Lazy sticky key (behavior_sticky_key.c): ZMK presses its modifier while it
+ *   handles the next letter's keycode, so the modifier comes here after the
+ *   keycode that it is for, and can be released with the letter or at once. The
+ *   caller tells it from a modifier whose key is pressed after the letter's
+ *   (for_letter), and it is confirmed as it comes.
  * - Two keys on one modifier: it is held from the first one's keycode until the
  *   last one's release. ZMK counts the same way for the host (hid.c).
  * - Latch: a confirmed modifier shows for MOD_LATCH_MS from its confirmation
@@ -120,7 +125,7 @@ struct key_state_due key_state_timer(struct key_state *keys, int64_t now) {
 }
 
 struct key_state_due key_state_keycode(struct key_state *keys, uint8_t mods, bool pressed,
-                                       int64_t now) {
+                                       bool for_letter, int64_t now) {
     if (mods == 0 && pressed && keys->pending) {
         confirm(keys, keys->pending, now);
     }
@@ -139,6 +144,9 @@ struct key_state_due key_state_keycode(struct key_state *keys, uint8_t mods, boo
             keys->pending &= ~bit;
             keys->confirmed &= ~bit;
         }
+    }
+    if (for_letter && (mods & keys->pending)) {
+        confirm(keys, mods & keys->pending, now);
     }
     return key_state_timer(keys, now);
 }

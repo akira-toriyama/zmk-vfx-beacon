@@ -50,10 +50,12 @@ struct key_state_due {
 bool key_state_press(struct key_state *keys, uint32_t position, int64_t timestamp);
 
 /* A keycode pressed or released: mods are the modifiers it holds, 0 for any
- * other keycode. now is when it arrives, not the event's timestamp: that of a
- * hold-tap's hold is its key's press. */
+ * other keycode. for_letter: ZMK presses them while it handles the press of
+ * another keycode, one that is no modifier, and for that keycode. now is when
+ * the keycode arrives, not the event's timestamp: that of a hold-tap's hold is
+ * its key's press. */
 struct key_state_due key_state_keycode(struct key_state *keys, uint8_t mods, bool pressed,
-                                       int64_t now);
+                                       bool for_letter, int64_t now);
 
 /* Confirms the pending modifiers whose term is over, and drops the released
  * ones whose latch is. */
