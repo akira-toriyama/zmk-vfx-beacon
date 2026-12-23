@@ -94,9 +94,9 @@ BUILD_ASSERT(LV_USE_OS == LV_OS_NONE,
              "land later (sprite.c)");
 BUILD_ASSERT(IS_ENABLED(CONFIG_LV_COLOR_DEPTH_16),
              "the sprite is drawn as RGB565 only: set CONFIG_LV_COLOR_DEPTH_16=y (sprite.c)");
-/* On the C library's heap CONFIG_LV_Z_MEM_POOL_SIZE, which open_file() checks a
- * pack against, keeps its value (ZMK's Kconfig defines it for every display) and
- * is the size of no pool. */
+/* open_file() checks a pack against CONFIG_LV_Z_MEM_POOL_SIZE. On the C
+ * library's heap that is the size of no pool: a shield's default stays in it,
+ * and a conf line's value does not. */
 BUILD_ASSERT(IS_ENABLED(CONFIG_LV_Z_MEM_POOL_SYS_HEAP),
              "the sprite player checks its canvas against the size of the LVGL pool: set "
              "CONFIG_LV_Z_MEM_POOL_SYS_HEAP=y (sprite.c)");
