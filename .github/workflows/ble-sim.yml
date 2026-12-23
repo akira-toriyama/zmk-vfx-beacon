@@ -31,6 +31,11 @@ jobs:
   split:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fixed, unfixed, "off"]
+        scenario: [unpaired, bonded]
     container:
       image: zmkfirmware/zmk-build-arm:4.1
     defaults:
@@ -85,14 +90,17 @@ jobs:
       - name: Build BabbleSim
         run: make -C "$WS/tools/bsim" -j "$(nproc)" everything
 
+      - name: Temporary, one leg of the experiment
+        run: python3 scripts/ble-sim/tmp-variant.py ${{ matrix.code }} ${{ matrix.scenario }}
+
       - name: Build the images and run the simulation
         run: scripts/ble-sim/run.sh "$WS"
 
       - name: Upload the devices' output
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ble-sim-output
+          name: ble-sim-output-${{ matrix.code }}-${{ matrix.scenario }}
           # Not runner.temp, which is the host's path in a container job.
           path: ${{ env.WS }}/zmk/app/build/tests/ble/beacon/*output.log
           if-no-files-found: ignore
