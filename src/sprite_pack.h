@@ -70,12 +70,6 @@ void sprite_pack_picture(const struct sprite_pack_anim *a, uint16_t index,
 void sprite_pack_frame(const struct sprite_pack_anim *a, uint16_t index, uint16_t *picture,
                        uint16_t *delay);
 
-/* Inflates one raw deflate stream into exactly out_len bytes. dict (dict_len
- * bytes) stands before the output for back references, NULL for none.
- * 0 on success, negative on malformed data or a stream of another length. */
-int sprite_pack_inflate(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_len,
-                        const uint8_t *dict, size_t dict_len);
-
 /* Decodes picture `index` into canvas (stride x height bytes), the rows
  * outside its band cleared; dict is the decoded picture 0 (NULL while
  * decoding picture 0 itself). 0 on success. */

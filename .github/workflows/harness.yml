@@ -1,0 +1,38 @@
+name: Harness
+
+# The host harness (scripts/harness/run.sh): the plain C sources of src/ run
+# under the sanitizers, the sprite pack's reader against tools/sprite_pack.py.
+# Not among the main ruleset's required checks: a pull request outside these
+# paths starts no run, and a required check that never reports blocks the
+# merge.
+on:
+  # push only on main: a PR branch is checked once, through pull_request.
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tools/*.py"
+      - "scripts/harness/**"
+      - ".github/workflows/harness.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tools/*.py"
+      - "scripts/harness/**"
+      - ".github/workflows/harness.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Test-only, never pushes.
+          persist-credentials: false
+      - name: Run the harness
+        run: ./scripts/harness/run.sh
