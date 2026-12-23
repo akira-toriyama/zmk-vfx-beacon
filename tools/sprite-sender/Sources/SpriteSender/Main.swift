@@ -140,10 +140,14 @@ enum Main {
         Exit.ok()
     }
 
-    /// The GIF's sprite name, before the state moves: a CSV that is not what
-    /// the tool reads is a config error, which costs no GIF of the rotation.
+    /// The GIF's sprite name, before the state moves, so that no failure here
+    /// costs a GIF of the rotation: a CSV that cannot be read is a day skipped,
+    /// like the config file, and one the tool refuses is a config error.
     static func spriteName(_ config: SenderConfig, of number: Int) -> SpriteName.Choice {
         guard let csv = config.namesFile else { return SpriteName.choose(number: number, toolOutput: nil) }
+        guard isRegularFile(csv.resolvingSymlinksInPath()) else {
+            Exit.failure("the names CSV is not a readable file")
+        }
         do {
             let output = try Tools.run("name_dictionary.py", [csv.path, "--number", String(number)])
             return SpriteName.choose(number: number, toolOutput: output)
