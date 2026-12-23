@@ -18,7 +18,18 @@
  * - CONFIG_BT_EXT_ADV: the host then shares one pool of
  *   CONFIG_BT_EXT_ADV_MAX_ADV_SET sets between ZMK's legacy bt_le_adv_start()
  *   and bt_le_ext_adv_create(); the consumer sets the pool to 2. The legacy
- *   API keeps working (the host translates it to the extended HCI commands).
+ *   API keeps working (the host translates it to the extended HCI commands)
+ *   but for one call of ZMK's, the next point.
+ * - ZMK's advertising after a connection: a connection ends ZMK's set, and
+ *   ZMK's connected callback (app/src/ble.c) starts it again when the host
+ *   that connected is not the selected profile's. Under CONFIG_BT_EXT_ADV the
+ *   host still holds the ended set during that callback
+ *   (bt_hci_le_adv_set_terminated(), adv.c), so bt_le_adv_start() returns
+ *   -EALREADY, ZMK logs "Advertising failed to start" and does not try again
+ *   before a disconnect, a pairing or a change of profile: the selected
+ *   profile's host could not find the keyboard. restart_zmk_adv() has ZMK
+ *   look at its advertising once more after the callback. ZMK's log line
+ *   stays.
  * - Creation time: the set is created from a settings commit handler at
  *   commit priority 1, which runs on the main thread inside ZMK's
  *   settings_load() (app/src/main.c) after every priority-0 commit: 'bt' has set BT_DEV_READY and the identity
@@ -81,9 +92,11 @@
  *   the system work queue; what the tick reads is atomic.
  */
 
+#include <errno.h>
 #include <stdint.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gap.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
@@ -92,6 +105,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
+#include <zmk/ble.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/battery_state_changed.h>
 #include <zmk/events/keycode_state_changed.h>
@@ -108,6 +122,9 @@ BUILD_ASSERT(CONFIG_BT_EXT_ADV_MAX_ADV_SET >= 2,
 
 #define RETRY_MS 500
 #define LOG_PERIOD_MS 60000
+/* From a host's connection to ZMK's second start: the host is done with the
+ * ended set well before. */
+#define ZMK_ADV_RESTART_MS 100
 #define STACK_SIZE 1536
 /* The payload's battery bytes: [0] the left, [1] the right (header). */
 #define BATTERY_BYTES 2
@@ -240,6 +257,37 @@ static void log_stats(struct k_work *work) {
             LOG_PERIOD_MS / 1000);
     k_work_schedule(&stats_work, K_MSEC(LOG_PERIOD_MS));
 }
+
+static void restart_zmk_adv(struct k_work *work);
+
+/* On the system work queue, where ZMK itself updates its advertising after a
+ * disconnect: its ble.c has no lock. */
+static K_WORK_DELAYABLE_DEFINE(zmk_adv_work, restart_zmk_adv);
+
+static void restart_zmk_adv(struct k_work *work) {
+    ARG_UNUSED(work);
+
+    /* The public call that ends in ZMK's update_advertising(): the name is the
+     * one the device has, so nothing else changes. */
+    if (zmk_ble_set_device_name((char *)bt_get_name()) == -EALREADY) {
+        /* The host still holds the ended set. */
+        k_work_schedule(&zmk_adv_work, K_MSEC(ZMK_ADV_RESTART_MS));
+    }
+}
+
+static void host_connected(struct bt_conn *conn, uint8_t err) {
+    struct bt_conn_info info;
+
+    ARG_UNUSED(err);
+    /* A split central's halves connect in the other role. */
+    if (bt_conn_get_info(conn, &info) == 0 && info.role == BT_CONN_ROLE_PERIPHERAL) {
+        k_work_reschedule(&zmk_adv_work, K_MSEC(ZMK_ADV_RESTART_MS));
+    }
+}
+
+BT_CONN_CB_DEFINE(beacon_broadcaster_conn_cb) = {
+    .connected = host_connected,
+};
 
 static int on_commit(void) {
     k_work_reschedule_for_queue(&bcast_q, &tick_work, K_NO_WAIT);

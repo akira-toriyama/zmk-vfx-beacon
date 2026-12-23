@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 #
 # Simulate the status advertisement with BabbleSim: a split central with the
-# broadcaster, its peripheral, a Bluetooth host and the observer, on one
+# broadcaster, its peripheral, two Bluetooth hosts and the observer, on one
 # simulated radio. It builds the four images against unpatched ZMK and has
 # ZMK's own app/run-ble-test.sh run them and compare what the observer read
 # with test/snapshot.log: the key presses through a combo and two mod-taps, the
-# modifiers, both batteries, and whether the payloads ever stop. Range, the
-# real controller's timing and a dongle with two halves stay with the hardware.
+# modifiers, both batteries, and whether the payloads ever stop. The snapshot
+# also has the two hosts: the first connects and does not pair, and the second
+# can pair only if ZMK's own advertising goes on after that
+# (src/status_broadcaster.c, restart_zmk_adv()). Range, the real controller's
+# timing and a dongle with two halves stay with the hardware.
 #
 #   scripts/ble-sim/run.sh <west workspace>
 #
@@ -18,10 +21,10 @@
 # tools/bsim/bin/ of it.
 #
 # When a change of the snapshot is right, copy the new one from the workspace:
-# zmk/app/build/tests/ble/beacon/filtered_output.log. The four devices' whole
+# zmk/app/build/tests/ble/beacon/filtered_output.log. The five devices' whole
 # output is output.log beside it, a line's d_NN being the device: 0 the
-# central, 2 the host, 3 the peripheral, 4 the observer. A red run in CI keeps
-# both files in its artifact ble-sim-output.
+# central, 2 and 5 the hosts, 3 the peripheral, 4 the observer. A red run in CI
+# keeps both files in its artifact ble-sim-output.
 #
 # Exit code: 0 the snapshot matched, 1 it did not or an image did not build,
 # 2 a wrong argument.

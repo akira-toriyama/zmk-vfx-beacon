@@ -224,8 +224,10 @@ config BEACON_HP_BAR_NAME_ROW
 
 config BEACON_STATUS_BROADCAST
     bool "Broadcast the keyboard's status on a second advertising set"
-    depends on (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL) && BT && SETTINGS
+    depends on (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL) && ZMK_BLE && SETTINGS
     select BT_EXT_ADV
+    # restart_zmk_adv() in src/status_broadcaster.c
+    select BT_DEVICE_NAME_DYNAMIC
     help
       On the device that runs the keyboard's keymap (a keyboard that is not
       a split, or a split's central: a dongle, or the half that is the
