@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
 #
 # Build this repository's firmware in Docker (zmkfirmware/zmk-build-arm:stable,
-# the image ZMK's own CI uses) and copy the images to ./firmware/.
+# the image ZMK's own CI uses) and copy the images to ./firmware/. The script
+# itself runs on the host, which needs bash, rsync, shasum and flock (on macOS its
+# own lockf) besides Docker.
 #
 #   ./scripts/build.sh                    # every target in build.yaml
 #   ./scripts/build.sh prospector         # one shield; its board comes from build.yaml
 #   ./scripts/build.sh <board>:<shield>   # a pair that build.yaml does not list
 #   ./scripts/build.sh --logging
 #   ./scripts/build.sh --sprite <gif> --sprite-name <text>
+#   ./scripts/build.sh --sprite-conf <dir>/sprite.conf
 #   ./scripts/build.sh prospector --kconfig CONFIG_LV_USE_SYSMON=y \
 #     --kconfig CONFIG_LV_USE_PERF_MONITOR=y --tag perf
 #   ./scripts/build.sh --update           # west update first
-#   ./scripts/build.sh --clean            # delete the workspace and exit
+#   ./scripts/build.sh --clean            # delete what it made in the workspace and exit
 #
-# --logging and --sprite build the prospector shield only: without a target
-# the run takes build.yaml's prospector, and a run that names another target
-# stops (corne_left and reviung41, the broadcaster's checks: their nice!nano
-# has no CDC ACM node for the log, and the sprite is the status screen's,
-# which only the prospector shield turns on). --kconfig, --tag and --update
-# with no target build every image.
+# --logging, --sprite and --sprite-conf build the prospector shield only:
+# without a target the run takes build.yaml's prospector, and a run that names
+# another target stops (corne_left and reviung41, the broadcaster's checks:
+# their nice!nano has no CDC ACM node for the log, and the sprite is the status
+# screen's, which only the prospector shield turns on). --kconfig, --tag and
+# --update with no target build every image.
 #
 # Options (local builds only: CI and releases build the plain image):
 #   --logging         USB CDC logging: CONFIG_ZMK_USB_LOGGING=y, a 4 KiB CDC ring
@@ -27,10 +30,11 @@
 #                     at INFO level (CONFIG_ZMK_LOGGING_MINIMAL=y; this module's
 #                     own lines are INFO either way). For ZMK's DEBUG add
 #                     --kconfig CONFIG_ZMK_LOGGING_MINIMAL=n.
-#   --sprite <gif>    embed a GIF sprite (CONFIG_BEACON_SPRITE_GIF); the prospector
-#                     shield only. Sprite GIFs are personal files: copied into
-#                     the workspace only, never into a repository, CI or a
-#                     release, and never printed by path.
+#   --sprite <gif>    embed a GIF sprite, the front view only
+#                     (CONFIG_BEACON_SPRITE_GIF); the prospector shield only.
+#                     Sprite GIFs are personal files: copied into the workspace
+#                     only, never into a repository, CI or a release, and never
+#                     printed by path.
 #   --sprite-name <text>
 #                     the sprite's name above the HP bar (CONFIG_BEACON_SPRITE_NAME,
 #                     needs --sprite): 15 bytes of UTF-8 at most, printable ASCII
@@ -38,16 +42,23 @@
 #                     without a double quote, a backslash or "??". It names the
 #                     GIF's subject, so only whether it is ASCII or katakana
 #                     is printed, never its length.
+#   --sprite-conf <file>
+#                     --sprite and --sprite-name, both read from the sprite.conf
+#                     that tools/sprite_fetch.py writes; not with either.
 #   --kconfig CONFIG_NAME=VALUE
 #                     one more Kconfig line, merged after the sprite and logging
 #                     lines. Repeatable; the images carry -kconfig.
-#                     CONFIG_BEACON_SPRITE_* go only through --sprite and
-#                     --sprite-name, and nothing that turns the status screen
-#                     off (ZMK's display lines, CONFIG_BEACON_SCREEN, CONFIG_BT)
-#                     combines with --sprite.
+#                     CONFIG_BEACON_SPRITE_RECEIVE=n builds without the
+#                     receiver. CONFIG_BEACON_SPRITE_GIF and
+#                     CONFIG_BEACON_SPRITE_NAME go only through the options
+#                     above, and no line that turns the status screen off
+#                     (CONFIG_ZMK_DISPLAY=n, CONFIG_BEACON_SCREEN=n, CONFIG_BT=n,
+#                     CONFIG_ZMK_DISPLAY_STATUS_SCREEN_BUILT_IN=y) combines with
+#                     a sprite.
 #   --tag <name>      appended to the build directory and the image name.
 #   --update          west update before building: moves zmk@main and its modules.
-#   --clean           delete the workspace and exit.
+#   --clean           delete the workspace's five directories (below) and exit;
+#                     anything else in $ZMK_WS stays.
 #
 # Images: firmware/<shield>[-sprite][-logging][-kconfig][-<tag>].uf2
 # (git-ignored), copied once every target of the run has built. No message
@@ -55,18 +66,29 @@
 # ends with one line per image (sha256, FLASH and RAM use) and the revisions it
 # built from.
 #
-# Keep the output of a --sprite run and its build.log out of anything public.
+# Exit 0 once every image is built and copied (--clean: the workspace deleted);
+# 2 for bad usage (an unknown option or argument, a shield build.yaml does not
+# list, options that do not combine, a ZMK_WS that cannot be the workspace); 1
+# when a host tool is missing, Docker is not running, another run uses the
+# workspace, build.yaml yields no target or one without a plain board and
+# shield, or the GIF cannot be copied; a failed build or copy exits with that
+# command's status.
+#
+# Keep the output of a sprite build and its build.log out of anything public.
 # The GIF's size, CMake's "Sprite:" line (canvas, bits a pixel, colours,
 # pictures, frames, bytes) and the image's FLASH use can name a GIF of a public
 # collection to someone who has it, and the name's alphabet says whether its
 # katakana name fit.
 #
-# Workspace under $ZMK_WS (default ~/.cache/zmk-vfx-beacon), kept between runs so
-# that west update runs once:
+# Workspace under $ZMK_WS, an absolute path outside this repository (default
+# ~/.cache/zmk-vfx-beacon), one for every checkout and one run at a time (.lock;
+# a parallel run takes a ZMK_WS of its own), kept between runs so that west
+# update runs once:
 #   ws/       west topdir: ws/config (a copy of this repository's config/),
 #             .west/, zmk/, zephyr/, modules/, and build/<image name>/ with
 #             build.log, zephyr/.config, zephyr/zephyr.dts and zephyr/zmk.map
-#   module/   this repository's working tree, the Zephyr module root
+#   module/   this repository's working tree without what its .gitignore files
+#             name, the Zephyr module root
 #   sprite/   this run's GIF as sprite.gif and its Kconfig fragment sprite.conf
 #   kconfig/  this run's logging.conf (--logging) and extra.conf (--kconfig)
 #   output/   the images of the last run, emptied at its start
@@ -74,10 +96,10 @@
 # the same west build (.github/workflows/zmk-build.yml); keep the arguments they
 # share identical.
 #
-# Environment: ZMK_WS (workspace), ZMK_IMAGE (build image).
+# Environment: ZMK_WS (the workspace), ZMK_IMAGE (the build image).
 set -euo pipefail
 
-# A relative --sprite path is the caller's.
+# A relative --sprite or --sprite-conf path is the caller's.
 CALLER_DIR="$PWD"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
@@ -86,19 +108,23 @@ WS="${ZMK_WS:-$HOME/.cache/zmk-vfx-beacon}"
 IMAGE="${ZMK_IMAGE:-zmkfirmware/zmk-build-arm:stable}"
 TOP="$WS/ws"
 MOD="$WS/module"
+# The workspace's directories in the order --clean deletes them: ws/, the slow
+# one, while module/ is still there, so that check_ws knows an interrupted one.
+WS_DIRS=(sprite kconfig output ws module)
+CLEAN=0
 FORCE_UPDATE=0
 LOGGING=0
 SPRITE=""
 SPRITE_NAME=""
+SPRITE_CONF=""
 TAG=""
 KCONFIG=()
 SHIELDS=()
 
-# Under CONFIG_ZMK_USB_LOGGING ZMK defaults to a 1 KiB CDC ring and ZMK at DEBUG
-# (zmk app/Kconfig). With 1 KiB a capture started after boot ended after about
-# 1 KB of the boot log; with 4 KiB a port opened 70 s after boot returned all of
-# it (hardware 2026-09-29). The ring is allocated twice (RX and TX, Zephyr
-# cdc_acm.c): 6 KiB more RAM.
+# Under CONFIG_ZMK_USB_LOGGING ZMK defaults to a 1 KiB CDC ring, which keeps
+# about 1 KB of the boot log until a host opens the port, and ZMK at DEBUG
+# (zmk app/Kconfig); 4 KiB keeps all of it. The ring is allocated twice (RX and
+# TX, Zephyr cdc_acm.c): 6 KiB more RAM.
 LOGGING_CONF=(
   CONFIG_ZMK_USB_LOGGING=y
   CONFIG_USB_CDC_ACM_RINGBUF_SIZE=4096
@@ -112,22 +138,85 @@ die() {
   exit "$rc"
 }
 
+# Whether directory $1 is $2 or lies below it. -ef compares the directories
+# themselves, so a symbolic link or another spelling of a path hides nothing.
+within() {
+  local dir
+  dir="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  until [ "$dir" -ef "$2" ]; do
+    if [ "$dir" = / ]; then return 1; fi
+    dir="$(dirname "$dir")"
+  done
+}
+
+ws_has_dirs() {
+  local d
+  for d in "${WS_DIRS[@]}"; do
+    if [ -e "$WS/$d" ]; then return 0; fi
+  done
+  return 1
+}
+
+# A run and --clean both delete in $WS, and ZMK_WS may name any directory. A
+# relative one would be read from the repository root (the cd above), and a
+# workspace in the repository would be copied into its own module/ and put
+# west's clones in the module root.
+check_ws() {
+  local dir="$WS" d
+  case "$WS" in /*) ;; *) die 2 "ZMK_WS takes an absolute path" ;; esac
+  case "$WS/" in */./* | */../*) die 2 "ZMK_WS takes a path without . or .. in it" ;; esac
+  while [ ! -d "$dir" ]; do dir="$(dirname "$dir")"; done
+  if within "$dir" "$REPO"; then die 2 "ZMK_WS lies inside this repository: the workspace stays outside it"; fi
+  for d in "${WS_DIRS[@]}"; do
+    if within "$REPO" "$WS/$d"; then die 2 "this repository lies inside the workspace's $d/, which a run rewrites: set another ZMK_WS"; fi
+  done
+  if ws_has_dirs && { [ ! -d "$WS/ws" ] || [ ! -d "$WS/module" ]; }; then
+    die 2 "$WS holds one of ${WS_DIRS[*]} but not both ws and module: no workspace of this script, which deletes those. Move them away or set another ZMK_WS"
+  fi
+}
+
+# One run at a time on the workspace, whichever checkout it is started from: a
+# second run would put its own tree into the first one's images. The lock is on
+# the descriptor, so it is held while this script or its docker client is alive.
+lock_workspace() {
+  local rc=0
+  if ! mkdir -p "$WS" 2>/dev/null || ! exec 9>>"$WS/.lock"; then die 1 "cannot write $WS"; fi
+  if command -v lockf >/dev/null; then
+    lockf -s -t 0 9 || rc=$?
+    if [ "$rc" -eq 75 ]; then die 1 "another build.sh uses $WS"; fi
+  else
+    flock -n 9 || rc=$?
+    if [ "$rc" -eq 1 ]; then die 1 "another build.sh uses $WS"; fi
+  fi
+  [ "$rc" -eq 0 ] || die 1 "cannot lock $WS/.lock"
+}
+
+clean_workspace() {
+  local d
+  if ! ws_has_dirs; then
+    echo "no workspace at $WS"
+    return
+  fi
+  lock_workspace
+  echo "removing ${WS_DIRS[*]} in the workspace $WS"
+  for d in "${WS_DIRS[@]}"; do rm -rf "${WS:?}/$d"; done
+  # .lock stays: a run that has opened a deleted one locks it beside the next
+  # run, which makes and locks its own.
+}
+
 while [ $# -gt 0 ]; do
   arg="$1"
   shift
   case "$arg" in
-    --clean)
-      echo "removing the workspace $WS"
-      rm -rf "$WS"
-      exit 0
-      ;;
+    --clean) CLEAN=1 ;;
     --update) FORCE_UPDATE=1 ;;
     --logging) LOGGING=1 ;;
-    --sprite | --sprite-name | --kconfig | --tag)
+    --sprite | --sprite-name | --sprite-conf | --kconfig | --tag)
       if [ $# -eq 0 ] || [ -z "$1" ]; then die 2 "$arg needs a value"; fi
       case "$arg" in
         --sprite) SPRITE="$1" ;;
         --sprite-name) SPRITE_NAME="$1" ;;
+        --sprite-conf) SPRITE_CONF="$1" ;;
         --kconfig) KCONFIG+=("$1") ;;
         --tag) TAG="$1" ;;
       esac
@@ -142,19 +231,43 @@ while [ $# -gt 0 ]; do
     -*) die 2 "an unknown option (not printed: an option's value is the next argument; see --help)" ;;
     *:*)
       case "$arg" in
-        :* | *: | *[!A-Za-z0-9_/:-]* | *:*:*) die 2 "a <board>:<shield> argument needs both parts, letters, digits, '_', '-' and '/' (not printed)" ;;
+        :* | *: | *[!A-Za-z0-9_/:-]* | *:*:* | *:*/*) die 2 "a <board>:<shield> argument needs both parts, letters, digits, '_' and '-', with '/' in the board only (not printed)" ;;
       esac
       SHIELDS+=("$arg")
       ;;
-    *[!A-Za-z0-9_-]*) die 2 "an argument that is no shield name (not printed; a GIF goes after --sprite)" ;;
+    *[!A-Za-z0-9_-]*) die 2 "an argument that is no shield name (not printed; a GIF goes after --sprite, a sprite.conf after --sprite-conf)" ;;
     *) SHIELDS+=("$arg") ;;
   esac
 done
 
+check_ws
+if [ "$CLEAN" -eq 1 ]; then
+  clean_workspace
+  exit 0
+fi
+
+# The value of a quoted CONFIG_ line of the fragment, Kconfig's rule: the last.
+_sprite_conf_value() {
+  LC_ALL=C sed -n "s/^$1=\"\(.*\)\"\$/\1/p" "$SPRITE_CONF" | tail -n 1
+}
+
+# What the messages call the two values: never the path nor the name, since a
+# GIF's file name names its subject.
+GIF_FROM="--sprite"
+NAME_FROM="--sprite-name"
+if [ -n "$SPRITE_CONF" ]; then
+  if [ -n "$SPRITE" ] || [ -n "$SPRITE_NAME" ]; then die 2 "--sprite-conf brings the GIF and the name: not with --sprite or --sprite-name"; fi
+  case "$SPRITE_CONF" in /*) ;; *) SPRITE_CONF="$CALLER_DIR/$SPRITE_CONF" ;; esac
+  if [ ! -f "$SPRITE_CONF" ] || [ ! -r "$SPRITE_CONF" ]; then die 2 "--sprite-conf: no readable file at that path"; fi
+  GIF_FROM="--sprite-conf, CONFIG_BEACON_SPRITE_GIF"
+  NAME_FROM="--sprite-conf, CONFIG_BEACON_SPRITE_NAME"
+  SPRITE="$(_sprite_conf_value CONFIG_BEACON_SPRITE_GIF)"
+  SPRITE_NAME="$(_sprite_conf_value CONFIG_BEACON_SPRITE_NAME)"
+  if [ -z "$SPRITE" ]; then die 2 "$GIF_FROM: no such line with a quoted path in that file"; fi
+fi
 if [ -n "$SPRITE" ]; then
   case "$SPRITE" in /*) ;; *) SPRITE="$CALLER_DIR/$SPRITE" ;; esac
-  # Never the path in a message: a GIF's file name names its subject.
-  if [ ! -f "$SPRITE" ] || [ ! -r "$SPRITE" ]; then die 2 "--sprite: no readable GIF at that path"; fi
+  if [ ! -f "$SPRITE" ] || [ ! -r "$SPRITE" ]; then die 2 "$GIF_FROM: no readable GIF at that path"; fi
 fi
 if [ -n "$SPRITE_NAME" ] && [ -z "$SPRITE" ]; then die 2 "--sprite-name needs --sprite"; fi
 # What Kconfig takes unescaped, the C preprocessor leaves alone (a trigraph
@@ -162,27 +275,36 @@ if [ -n "$SPRITE_NAME" ] && [ -z "$SPRITE" ]; then die 2 "--sprite-name needs --
 # characters the HP bar's fonts draw is the converter's check, in the build
 # (Kconfig help). grep reads lines, so a newline is checked apart; in the C
 # locale [[:cntrl:]] is the control bytes and DEL, UTF-8's bytes pass.
-case "$SPRITE_NAME" in *$'\n'*) die 2 "--sprite-name: one line" ;; esac
+case "$SPRITE_NAME" in *$'\n'*) die 2 "$NAME_FROM: one line" ;; esac
 if printf '%s' "$SPRITE_NAME" | LC_ALL=C grep -Eq '[[:cntrl:]]|["\\]|\?\?'; then
-  die 2 "--sprite-name: no control character, double quote, backslash or \"??\""
+  die 2 "$NAME_FROM: no control character, double quote, backslash or \"??\""
 fi
 SPRITE_NAME_BYTES="$(printf '%s' "$SPRITE_NAME" | LC_ALL=C wc -c | tr -d ' ')"
-if [ "$SPRITE_NAME_BYTES" -gt 15 ]; then die 2 "--sprite-name: 15 bytes of UTF-8 at most"; fi
-# The messages name the symbol at most, never a value.
+if [ "$SPRITE_NAME_BYTES" -gt 15 ]; then die 2 "$NAME_FROM: 15 bytes of UTF-8 at most"; fi
+# An argument without the form can be the GIF's path or the sprite's name: no
+# message prints it, and one names a symbol only after the form's check.
 for kv in ${KCONFIG[@]+"${KCONFIG[@]}"}; do
   case "$kv" in
     *$'\n'*) die 2 "--kconfig takes one line" ;;
-    CONFIG_BEACON_SPRITE_*) die 2 "--kconfig: CONFIG_BEACON_SPRITE_* go only through --sprite and --sprite-name" ;;
-    CONFIG_ZMK_DISPLAY=* | CONFIG_ZMK_DISPLAY_* | CONFIG_BEACON_SCREEN=* | CONFIG_BT=*)
-      # The sprite needs the status screen (BEACON_SCREEN), which needs ZMK's
-      # custom status screen and Bluetooth: a line that turns one off drops
-      # the sprite with a mere Kconfig warning.
-      if [ -n "$SPRITE" ]; then die 2 "--kconfig: ${kv%%=*} does not combine with --sprite"; fi
-      ;;
     CONFIG_?*=?*) ;;
-    *) die 2 "--kconfig takes CONFIG_NAME=VALUE, not ${kv%%=*}..." ;;
+    *) die 2 "--kconfig takes CONFIG_NAME=VALUE (not printed; a GIF goes after --sprite, a name after --sprite-name)" ;;
   esac
-  case "${kv%%=*}" in *[!A-Za-z0-9_]*) die 2 "--kconfig: not a Kconfig symbol: ${kv%%=*}" ;; esac
+  sym="${kv%%=*}"
+  case "$sym" in *[!A-Za-z0-9_]*) die 2 "--kconfig: the part before '=' is no Kconfig symbol (not printed)" ;; esac
+  case "$kv" in
+    # The run prints each --kconfig line, and must never print these two values.
+    CONFIG_BEACON_SPRITE_GIF=* | CONFIG_BEACON_SPRITE_NAME=*)
+      die 2 "--kconfig: $sym goes only through --sprite, --sprite-name or --sprite-conf"
+      ;;
+    # The sprite needs the status screen (BEACON_SCREEN), which needs ZMK's
+    # display, its custom status screen and Bluetooth. Each line here turns one
+    # off (of a bool's value Kconfig reads the first character), and the sprite
+    # would drop out with a mere Kconfig warning. ..._STATUS_SCREEN_CUSTOM=n does
+    # not: the shield conf's =y stays the choice's selection.
+    CONFIG_ZMK_DISPLAY=n* | CONFIG_ZMK_DISPLAY_STATUS_SCREEN_BUILT_IN=y* | CONFIG_BEACON_SCREEN=n* | CONFIG_BT=n*)
+      if [ -n "$SPRITE" ]; then die 2 "--kconfig: $sym with this value turns the status screen off, and the sprite with it"; fi
+      ;;
+  esac
 done
 case "$TAG" in *[!A-Za-z0-9._-]*) die 2 "--tag takes letters, digits, '.', '_' and '-'" ;; esac
 
@@ -219,14 +341,27 @@ else
       if [ "$s" = "$arg" ]; then board="$b"; break; fi
     done < <(_build_pairs)
     # Not printed: a forgotten --sprite-name leaves the name here.
-    [ -n "$board" ] || die 1 "a shield argument is not in build.yaml (not printed; pass <board>:<shield> to build it anyway)"
+    [ -n "$board" ] || die 2 "a shield argument is not in build.yaml (not printed; pass <board>:<shield> to build it anyway)"
     TARGETS+=("$board	$arg")
   done
 fi
 [ ${#TARGETS[@]} -gt 0 ] || die 1 "no build targets (check build.yaml)"
+# The container empties build/<shield>$SUFFIX before each build, and without a
+# shield that is build/ itself, with every other build in it. It also splits the
+# targets at blanks, so an item with two shields, quotes or a comment after a
+# value names others than it says. The arguments passed their own check above.
+for row in "${TARGETS[@]}"; do
+  case "${row##*	}" in
+    "") die 1 "build.yaml: the item with board ${row%%	*} has no shield" ;;
+    *[!A-Za-z0-9_-]*) die 1 "build.yaml: the item with board ${row%%	*} needs one shield, unquoted and with nothing after it" ;;
+  esac
+  case "${row%%	*}" in
+    *[!A-Za-z0-9_/@.-]*) die 1 "build.yaml: the item with shield ${row##*	} needs one board, unquoted and with nothing after it" ;;
+  esac
+done
 if [ "$PROSPECTOR_ONLY" -eq 1 ]; then
   for row in "${TARGETS[@]}"; do
-    [ "${row##*	}" = prospector ] || die 2 "--sprite and --logging build the prospector shield only, and this run has another target"
+    [ "${row##*	}" = prospector ] || die 2 "a sprite and --logging build the prospector shield only, and this run has another target"
   done
 fi
 
@@ -253,17 +388,26 @@ if [ -n "$TAG" ]; then SUFFIX="$SUFFIX-$TAG"; fi
 FRAGMENT_LIST=""
 if [ ${#FRAGMENTS[@]} -gt 0 ]; then FRAGMENT_LIST="$(IFS=';' && echo "${FRAGMENTS[*]}")"; fi
 
+for tool in docker rsync shasum; do
+  command -v "$tool" >/dev/null 2>&1 || die 1 "$tool is not installed (this script runs it on the host)"
+done
 if ! docker info >/dev/null 2>&1; then
-  die 1 "the Docker daemon is not running (open -a Docker)"
+  die 1 "the Docker daemon is not running (on macOS: open -a Docker)"
 fi
+
+lock_workspace
 
 # Taken with the snapshot below, not after the build: a commit or an edit
 # during a long build must not name a tree the image was not built from.
 beacon_rev="$(git -C "$REPO" describe --always --dirty 2>/dev/null || true)"
 mkdir -p "$TOP/config" "$MOD"
-# `/.git` without a trailing slash: in a git worktree .git is a file.
-rsync -a --delete --exclude '/.git' --exclude '/.claude/' --exclude '/firmware/' "$REPO"/ "$MOD"/
-rsync -a --delete "$REPO"/config/ "$TOP"/config/
+# `/.git` without a trailing slash: in a git worktree .git is a file. What the
+# .gitignore files name is no module source (the images, the sprite sender's
+# .build/ and app, a GIF left in the clone); --delete-excluded also drops the
+# copies of it that --delete alone keeps. config/ comes from the copy, which has
+# been through that filter.
+rsync -a --delete --delete-excluded --exclude '/.git' --filter ':- .gitignore' "$REPO"/ "$MOD"/
+rsync -a --delete "$MOD"/config/ "$TOP"/config/
 
 # The per-run inputs, written below only for the options of this run. The
 # container sees only the workspace, so the GIF goes in under a fixed name, and
@@ -273,7 +417,7 @@ rsync -a --delete "$REPO"/config/ "$TOP"/config/
 rm -rf "$WS/sprite" "$WS/kconfig"
 if [ -n "$SPRITE" ]; then
   mkdir -p "$WS/sprite"
-  cp "$SPRITE" "$WS/sprite/sprite.gif" 2>/dev/null || die 1 "--sprite: cannot copy the GIF into the workspace"
+  cp "$SPRITE" "$WS/sprite/sprite.gif" 2>/dev/null || die 1 "$GIF_FROM: cannot copy the GIF into the workspace"
   {
     echo 'CONFIG_BEACON_SPRITE_GIF="/workspace/sprite/sprite.gif"'
     if [ -n "$SPRITE_NAME" ]; then echo "CONFIG_BEACON_SPRITE_NAME=\"$SPRITE_NAME\""; fi
@@ -312,7 +456,10 @@ if [ ${#KCONFIG[@]} -gt 0 ]; then echo "kconfig     : ${KCONFIG[*]}"; fi
 echo "targets     :"
 for row in "${TARGETS[@]}"; do echo "  ${row%%	*} / ${row##*	} -> firmware/${row##*	}$SUFFIX.uf2"; done
 
+# --init and the process group: without them bash, as process 1, ignores Ctrl-C,
+# and a third one ends the docker client (and the lock) but not the container.
 docker run --rm \
+  --init -e TINI_KILL_PROCESS_GROUP=1 \
   -v "$WS:/workspace" \
   -w /workspace/ws \
   -e ZEPHYR_BASE=/workspace/ws/zephyr \
