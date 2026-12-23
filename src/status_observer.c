@@ -49,11 +49,15 @@ LOG_MODULE_REGISTER(beacon_observer, LOG_LEVEL_INF);
 
 #define SCAN_RETRY_MS 1000
 #define LOG_PERIOD_MS 60000
-/* A larger difference in one payload is the keyboard's counter starting over
- * (a reboot: the Imprint Dongle reflashed under a running observer read as
- * 182 presses, hardware 2026-09-29), not typing: payloads come every
- * BEACON_PAYLOAD_INTERVAL_MS and the occasional lost one leaves no room for
- * that many presses. Such a payload only sets the new reference. */
+/* Payloads further apart than this have a gap between them, not a lost one or
+ * two: the receiver's scan pause (ble_receiver.c), or a keyboard out of range or
+ * rebooting. The counter wraps at 256 and does not say when a gap's presses
+ * came, so the first payload after a gap only sets the new reference, as the
+ * very first one does. Five intervals, as sprite_clock.c's MOD_STALE_MS. */
+#define KEYS_GAP_MS (5 * BEACON_PAYLOAD_INTERVAL_MS)
+/* Between payloads no further apart, a larger difference is a counter starting
+ * over (a quick reboot, or a second keyboard in range), not typing: that many
+ * presses do not fit. Such a payload only sets the new reference too. */
 #define KEYS_DELTA_MAX 32
 
 static const uint8_t payload_prefix[] = {BEACON_PAYLOAD_PREFIX_INIT};
@@ -68,8 +72,8 @@ static const struct bt_le_scan_param scan_param = {
 static struct k_spinlock status_lock;
 static struct beacon_status status;
 /* Under status_lock: the counter byte of the last payload, and the counter
- * restarts dropped so far (a difference above KEYS_DELTA_MAX) with the last
- * one's difference, for the minute line. */
+ * restarts dropped so far (a difference above KEYS_DELTA_MAX without a gap)
+ * with the last one's difference, for the minute line. */
 static uint8_t last_keys;
 static uint32_t key_restarts;
 static uint8_t key_restart_jump;
@@ -146,9 +150,10 @@ static void scan_cb(const bt_addr_le_t *addr, int8_t rssi, uint8_t adv_type,
 
     k_spinlock_key_t key = k_spin_lock(&status_lock);
     const bool changed = !status.received || status.left != left || status.right != right;
-    /* The first payload only sets the reference: what came before it is
-     * unknown. Modulo 256, as the keyboard counts. */
-    const uint8_t delta = status.received ? (uint8_t)(keys - last_keys) : 0;
+    /* status.last_ms is still the payload's before this one. Modulo 256, as the
+     * keyboard counts. */
+    const bool counted = status.received && now_ms - status.last_ms <= KEYS_GAP_MS;
+    const uint8_t delta = counted ? (uint8_t)(keys - last_keys) : 0;
     if (delta > KEYS_DELTA_MAX) {
         key_restarts++;
         key_restart_jump = delta;
