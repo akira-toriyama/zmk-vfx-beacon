@@ -148,6 +148,7 @@ check_settings() {
         else took = (symbol in have) && have[symbol] == wanted[symbol]
         if (!took) print symbol "\t" from[symbol]
       }
+      print "=== CHECKED " (count + 0) " settings of " ARGV[2] > "/dev/stderr"
     }
   ' kind=config "$config" "${files[@]}" "$@")" || return
   if [ -z "$lost" ]; then return 0; fi
