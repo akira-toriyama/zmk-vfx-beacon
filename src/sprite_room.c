@@ -11,11 +11,19 @@
  *   SOC_FLASH_NRF_PARTIAL_ERASE cuts it into 3 ms slices, without which an
  *   erase of more than about 46 pages (about 86 ms each) outlasts the 4 s
  *   supervision timeout of the receiver's link (ble_receiver.c).
+ * - CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START erases the whole room at every
+ *   boot, before Bluetooth comes up (status_observer.c, SYS_INIT APPLICATION
+ *   50), so no link can drop, and before ZMK's display starts (main()), so the
+ *   player finds no pack, one that stops the device included. The backlight
+ *   and USB come up after it.
  */
 
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/flash.h>
+#include <zephyr/init.h>
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
 #include "sprite_pack.h"
@@ -67,3 +75,24 @@ int beacon_sprite_room_write(size_t at, const uint8_t *data, size_t len) {
     }
     return err;
 }
+
+#if IS_ENABLED(CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START)
+LOG_MODULE_REGISTER(beacon_sprite_room, LOG_LEVEL_INF);
+
+/* The first page goes first, and with it the pack's header: after an error the
+ * old pack plays only when nothing was erased. */
+static int reset_on_start(void) {
+    const uint32_t start = k_uptime_get_32();
+    const int err = beacon_sprite_room_erase(SPRITE_ROOM_SIZE);
+
+    if (err != 0) {
+        LOG_ERR("sprite room: the erase at boot failed (%d)", err);
+    } else {
+        LOG_INF("sprite room: %u pages erased at boot in %u ms",
+                (unsigned int)(SPRITE_ROOM_SIZE / SPRITE_ROOM_PAGE), k_uptime_get_32() - start);
+    }
+    return 0;
+}
+
+SYS_INIT(reset_on_start, APPLICATION, 49);
+#endif

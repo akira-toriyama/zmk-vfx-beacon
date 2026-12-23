@@ -9,6 +9,7 @@
 #   ./scripts/build.sh prospector         # one shield; its board comes from build.yaml
 #   ./scripts/build.sh <board>:<shield>   # a pair that build.yaml does not list
 #   ./scripts/build.sh --logging
+#   ./scripts/build.sh --reset
 #   ./scripts/build.sh --sprite <gif> --sprite-name <text>
 #   ./scripts/build.sh --sprite-conf <dir>/sprite.conf
 #   ./scripts/build.sh prospector --kconfig CONFIG_LV_USE_SYSMON=y \
@@ -16,12 +17,12 @@
 #   ./scripts/build.sh --update           # west update first
 #   ./scripts/build.sh --clean            # delete what it made in the workspace and exit
 #
-# --logging, --sprite and --sprite-conf build the prospector shield only:
-# without a target the run takes build.yaml's prospector, and a run that names
-# another target stops (corne_left and reviung41, the broadcaster's checks:
-# their nice!nano has no CDC ACM node for the log, and the sprite is the status
-# screen's, which only the prospector shield turns on). --kconfig, --tag and
-# --update with no target build every image.
+# --logging, --reset, --sprite and --sprite-conf build the prospector shield
+# only: without a target the run takes build.yaml's prospector, and a run that
+# names another target stops (corne_left and reviung41, the broadcaster's
+# checks: their nice!nano has no CDC ACM node for the log, and the sprite and
+# its room are the status screen's, which only the prospector shield turns on).
+# --kconfig, --tag and --update with no target build every image.
 #
 # Options (local builds only: CI and releases build the plain image):
 #   --logging         USB CDC logging: CONFIG_ZMK_USB_LOGGING=y, a 4 KiB CDC ring
@@ -30,6 +31,11 @@
 #                     at INFO level (CONFIG_ZMK_LOGGING_MINIMAL=y; this module's
 #                     own lines are INFO either way). For ZMK's DEBUG add
 #                     --kconfig CONFIG_ZMK_LOGGING_MINIMAL=n.
+#   --reset           erase the sprite room, where the device keeps the pack it
+#                     received last, at every boot
+#                     (CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START=y, whose help
+#                     says what for). Flash the image, let it boot once, then
+#                     flash the usual one again.
 #   --sprite <gif>    embed a GIF sprite, the front view only
 #                     (CONFIG_BEACON_SPRITE_GIF); the prospector shield only.
 #                     Sprite GIFs are personal files: copied into the workspace
@@ -46,8 +52,8 @@
 #                     --sprite and --sprite-name, both read from the sprite.conf
 #                     that tools/sprite_fetch.py writes; not with either.
 #   --kconfig CONFIG_NAME=VALUE
-#                     one more Kconfig line, merged after the sprite and logging
-#                     lines. Repeatable; the images carry -kconfig. A line
+#                     one more Kconfig line, merged after the sprite, logging and
+#                     reset lines. Repeatable; the images carry -kconfig. A line
 #                     that does not take stops the run.
 #                     CONFIG_BEACON_SPRITE_RECEIVE=n builds without the
 #                     receiver. CONFIG_BEACON_SPRITE_GIF and
@@ -61,7 +67,7 @@
 #   --clean           delete the workspace's five directories (below) and exit;
 #                     anything else in $ZMK_WS stays.
 #
-# Images: firmware/<shield>[-sprite][-logging][-kconfig][-<tag>].uf2
+# Images: firmware/<shield>[-sprite][-logging][-kconfig][_RESET][-<tag>].uf2
 # (git-ignored), copied once every target of the run has built and has every
 # setting its confs give it (scripts/zmk-west.sh, which runs the west commands
 # here and in CI, checks them). No message
@@ -95,7 +101,8 @@
 #   module/   this repository's working tree without what its .gitignore files
 #             name, the Zephyr module root
 #   sprite/   this run's GIF as sprite.gif and its Kconfig fragment sprite.conf
-#   kconfig/  this run's logging.conf (--logging) and extra.conf (--kconfig)
+#   kconfig/  this run's logging.conf (--logging), reset.conf (--reset) and
+#             extra.conf (--kconfig)
 #   output/   the images of the last run, emptied at its start
 # The topdir stays outside the module root on purpose (config/west.yml).
 #
@@ -117,6 +124,7 @@ WS_DIRS=(sprite kconfig output ws module)
 CLEAN=0
 FORCE_UPDATE=0
 LOGGING=0
+RESET=0
 SPRITE=""
 SPRITE_NAME=""
 SPRITE_CONF=""
@@ -133,6 +141,7 @@ LOGGING_CONF=(
   CONFIG_USB_CDC_ACM_RINGBUF_SIZE=4096
   CONFIG_ZMK_LOGGING_MINIMAL=y
 )
+RESET_CONF=CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START=y
 
 die() {
   local rc=$1
@@ -214,6 +223,7 @@ while [ $# -gt 0 ]; do
     --clean) CLEAN=1 ;;
     --update) FORCE_UPDATE=1 ;;
     --logging) LOGGING=1 ;;
+    --reset) RESET=1 ;;
     --sprite | --sprite-name | --sprite-conf | --kconfig | --tag)
       if [ $# -eq 0 ] || [ -z "$1" ]; then die 2 "$arg needs a value"; fi
       case "$arg" in
@@ -316,7 +326,7 @@ case "$TAG" in *[!A-Za-z0-9._-]*) die 2 "--tag takes letters, digits, '.', '_' a
 PAIRS="$(./scripts/zmk-west.sh pairs)" || exit 1
 
 PROSPECTOR_ONLY=0
-if [ -n "$SPRITE" ] || [ "$LOGGING" -eq 1 ]; then PROSPECTOR_ONLY=1; fi
+if [ -n "$SPRITE" ] || [ "$LOGGING" -eq 1 ] || [ "$RESET" -eq 1 ]; then PROSPECTOR_ONLY=1; fi
 
 TARGETS=()
 if [ ${#SHIELDS[@]} -eq 0 ]; then
@@ -342,7 +352,7 @@ fi
 [ ${#TARGETS[@]} -gt 0 ] || die 1 "no build targets (check build.yaml)"
 if [ "$PROSPECTOR_ONLY" -eq 1 ]; then
   for row in "${TARGETS[@]}"; do
-    [ "${row##*	}" = prospector ] || die 2 "a sprite and --logging build the prospector shield only, and this run has another target"
+    [ "${row##*	}" = prospector ] || die 2 "a sprite, --logging and --reset build the prospector shield only, and this run has another target"
   done
 fi
 
@@ -350,7 +360,8 @@ fi
 # and the image, in the container and here. Kconfig fragments merge in list
 # order after the shield conf and config/<shield>.conf, and -DCONFIG_* would
 # merge after every fragment: --logging is a fragment so that --kconfig can
-# still override it. Container paths: $WS is /workspace there.
+# still override it, and --reset is one like it. Container paths: $WS is
+# /workspace there.
 SUFFIX=""
 FRAGMENTS=()
 if [ -n "$SPRITE" ]; then
@@ -361,10 +372,12 @@ if [ "$LOGGING" -eq 1 ]; then
   SUFFIX="$SUFFIX-logging"
   FRAGMENTS+=(/workspace/kconfig/logging.conf)
 fi
+if [ "$RESET" -eq 1 ]; then FRAGMENTS+=(/workspace/kconfig/reset.conf); fi
 if [ ${#KCONFIG[@]} -gt 0 ]; then
   SUFFIX="$SUFFIX-kconfig"
   FRAGMENTS+=(/workspace/kconfig/extra.conf)
 fi
+if [ "$RESET" -eq 1 ]; then SUFFIX="${SUFFIX}_RESET"; fi
 if [ -n "$TAG" ]; then SUFFIX="$SUFFIX-$TAG"; fi
 
 for tool in docker rsync shasum; do
@@ -406,6 +419,10 @@ if [ "$LOGGING" -eq 1 ]; then
   mkdir -p "$WS/kconfig"
   printf '%s\n' "${LOGGING_CONF[@]}" >"$WS/kconfig/logging.conf"
 fi
+if [ "$RESET" -eq 1 ]; then
+  mkdir -p "$WS/kconfig"
+  printf '%s\n' "$RESET_CONF" >"$WS/kconfig/reset.conf"
+fi
 if [ ${#KCONFIG[@]} -gt 0 ]; then
   mkdir -p "$WS/kconfig"
   printf '%s\n' "${KCONFIG[@]}" >"$WS/kconfig/extra.conf"
@@ -423,6 +440,7 @@ echo "workspace   : $WS"
 echo "image       : $IMAGE"
 echo "west update : $([ "$NEED_UPDATE" -eq 1 ] && echo yes || echo 'no (cached; --update forces it)')"
 if [ "$LOGGING" -eq 1 ]; then echo "logging     : ${LOGGING_CONF[*]}"; fi
+if [ "$RESET" -eq 1 ]; then echo "reset       : $RESET_CONF"; fi
 # Neither the GIF's path, nor the name or its length: each names the subject
 # (a rare length matched against the public list of names). Of the name, the
 # alphabet: one not ASCII is katakana, or the converter stops the build. The
