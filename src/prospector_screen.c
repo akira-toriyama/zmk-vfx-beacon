@@ -38,7 +38,7 @@
 #include "sprite.h"
 #endif
 
-LOG_MODULE_REGISTER(beacon_screen, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_screen, CONFIG_BEACON_LOG_LEVEL);
 
 /* ZMK's activity returns to active only on the device's own key, sensor and
  * pointing events (zmk app/src/activity.c), which this device never raises:
@@ -100,7 +100,7 @@ static void refresh(lv_timer_t *timer) {
 
     const bool changed = beacon_hp_bar_show(&now, fresh);
 
-    if (IS_ENABLED(CONFIG_LOG) && (changed || now_ms - logged_ms >= LOG_PERIOD_MS)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF) && (changed || now_ms - logged_ms >= LOG_PERIOD_MS)) {
         logged_ms = now_ms;
         LOG_INF("screen left %u right %u (%s, payload %d ms ago, %u keystrokes)", now.left,
                 now.right, fresh ? "fresh" : "stale", now.received ? (int)MIN(age_ms, INT32_MAX) : -1,

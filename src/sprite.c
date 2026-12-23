@@ -87,7 +87,7 @@
 #endif
 #include "status_observer.h"
 
-LOG_MODULE_REGISTER(beacon_sprite, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_sprite, CONFIG_BEACON_LOG_LEVEL);
 
 BUILD_ASSERT(LV_USE_OS == LV_OS_NONE,
              "blit() writes into the layer buffer directly; with an OS the fill of the screen could "
@@ -269,7 +269,7 @@ static void tick(lv_timer_t *timer) {
     const uint32_t now = lv_tick_get();
     struct beacon_status status;
 
-    if (IS_ENABLED(CONFIG_LOG) && now - sprite.logged_at >= LOG_PERIOD_MS) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF) && now - sprite.logged_at >= LOG_PERIOD_MS) {
         sprite.logged_at = now;
         log_stats();
     }
@@ -616,7 +616,7 @@ void beacon_sprite_create(lv_obj_t *screen, const lv_area_t *box) {
     sprite.box = *box;
     lv_display_t *disp = lv_obj_get_display(screen);
     lv_display_add_event_cb(disp, render_ready, LV_EVENT_RENDER_READY, NULL);
-    if (IS_ENABLED(CONFIG_LOG)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF)) {
         lv_display_add_event_cb(disp, count_render, LV_EVENT_RENDER_START, NULL);
         lv_display_add_event_cb(disp, count_render, LV_EVENT_RENDER_READY, NULL);
     }

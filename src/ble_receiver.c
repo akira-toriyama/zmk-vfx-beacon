@@ -119,7 +119,7 @@
 #include "sprite_room.h"
 #include "status_observer.h"
 
-LOG_MODULE_REGISTER(beacon_receiver, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_receiver, CONFIG_BEACON_LOG_LEVEL);
 
 BUILD_ASSERT(IS_ENABLED(CONFIG_BT_GAP_AUTO_UPDATE_CONN_PARAMS) &&
                  IS_ENABLED(CONFIG_BT_GAP_PERIPHERAL_PREF_PARAMS),
@@ -349,7 +349,6 @@ static void drop_link(struct k_work *work) {
 
     int err = bt_conn_disconnect(current, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
     LOG_WRN("the central stayed too long, disconnecting it (%d)", err);
-    ARG_UNUSED(err);
 }
 
 static K_WORK_DELAYABLE_DEFINE(drop_link_work, drop_link);

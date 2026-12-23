@@ -140,7 +140,7 @@
 #include "key_state.h"
 #include "status_payload.h"
 
-LOG_MODULE_REGISTER(beacon_broadcaster, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_broadcaster, CONFIG_BEACON_LOG_LEVEL);
 
 BUILD_ASSERT(CONFIG_BT_EXT_ADV_MAX_ADV_SET >= 2,
              "CONFIG_BT_EXT_ADV_MAX_ADV_SET must be at least 2: ZMK's own advertising "
@@ -202,7 +202,8 @@ static struct k_spinlock keys_lock;
 /* keys.modifiers for the tick, which runs on bcast_q. */
 static atomic_t modifiers;
 
-/* Counters for the stats line (logging builds only). */
+/* For the minute line: the updates since the last one, the start failures since
+ * boot. */
 static atomic_t updates_ok;
 static atomic_t updates_err;
 static atomic_t start_failures;
@@ -286,13 +287,17 @@ static K_WORK_DELAYABLE_DEFINE(stats_work, log_stats);
 
 static void log_stats(struct k_work *work) {
     ARG_UNUSED(work);
-    LOG_INF("%s, %ld updates ok, %ld failed, %ld start failures, battery %u/%u, %lu keystrokes, "
-            "%lu modifiers confirmed, in %d s",
-            adv != NULL ? "advertising" : "not advertising", (long)atomic_set(&updates_ok, 0),
-            (long)atomic_set(&updates_err, 0), (long)atomic_get(&start_failures),
-            (unsigned int)atomic_get(&battery[0]), (unsigned int)atomic_get(&battery[1]),
-            (unsigned long)atomic_get(&keystrokes), (unsigned long)keys.confirmations,
-            LOG_PERIOD_MS / 1000);
+    /* Not inside LOG_INF(): when a runtime filter leaves the line out, its
+     * arguments are not evaluated. */
+    const long ok = (long)atomic_set(&updates_ok, 0);
+    const long failed = (long)atomic_set(&updates_err, 0);
+
+    LOG_INF("%s, %ld updates ok, %ld failed in %d s; so far %ld start failures, %lu keystrokes, "
+            "%lu modifiers confirmed; battery %u/%u",
+            adv != NULL ? "advertising" : "not advertising", ok, failed, LOG_PERIOD_MS / 1000,
+            (long)atomic_get(&start_failures), (unsigned long)atomic_get(&keystrokes),
+            (unsigned long)keys.confirmations, (unsigned int)atomic_get(&battery[0]),
+            (unsigned int)atomic_get(&battery[1]));
     k_work_schedule(&stats_work, K_MSEC(LOG_PERIOD_MS));
 }
 
@@ -351,7 +356,7 @@ static int status_broadcaster_init(void) {
     k_work_queue_start(&bcast_q, bcast_stack, K_THREAD_STACK_SIZEOF(bcast_stack),
                        K_LOWEST_APPLICATION_THREAD_PRIO, NULL);
     k_thread_name_set(&bcast_q.thread, "beacon_bcast");
-    if (IS_ENABLED(CONFIG_LOG)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF)) {
         k_work_schedule(&stats_work, K_MSEC(LOG_PERIOD_MS));
     }
     return settings_register_with_cprio(&commit_handler, 1);

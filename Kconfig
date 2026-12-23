@@ -307,11 +307,11 @@ config BEACON_SPRITE_ROOM_RESET_ON_START
 config BEACON_SPRITE
     bool
     default y if BEACON_SPRITE_EMBEDDED || BEACON_SPRITE_RECEIVE
-    select SYS_HEAP_RUNTIME_STATS if LOG
+    select SYS_HEAP_RUNTIME_STATS if BEACON_LOG_INF
     help
       Set when the image plays a sprite: embedded, received, or both. The
       sprite decodes and draws itself (src/sprite.c, src/sprite_pack.c); no
-      LVGL image or GIF library is built. With logging on, the sprite's
+      LVGL image or GIF library is built. With BEACON_LOG_INF, the sprite's
       minute line reports the LVGL pool's allocated and peak bytes, the
       numbers the pool size is chosen from.
 
@@ -450,5 +450,20 @@ config BEACON_CHANNEL
 
       It is not a radio channel, and it hides nothing: the payload is
       plaintext, and anyone in range reads it on any channel.
+
+# The level of the module's own log lines, apart from ZMK's (ZMK_LOG_LEVEL):
+# a conf picks one with CONFIG_BEACON_LOG_LEVEL_WRN=y, for example. The default
+# is Zephyr's LOG_DEFAULT_LEVEL, INF.
+module = BEACON
+module-str = zmk-vfx-beacon
+source "subsys/logging/Kconfig.template.log_config"
+
+config BEACON_LOG_INF
+    bool
+    default y if LOG && BEACON_LOG_LEVEL >= 3
+    help
+      Set when the module's log level lets its INF lines through. The lines
+      that come every minute are built only then; some of the counters behind
+      them count in every build.
 
 endmenu

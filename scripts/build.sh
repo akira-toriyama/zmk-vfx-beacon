@@ -28,9 +28,11 @@
 #   --logging         USB CDC logging: CONFIG_ZMK_USB_LOGGING=y, a 4 KiB CDC ring
 #                     buffer that holds the boot log until the host opens the
 #                     port (ZMK's 1 KiB default keeps about 1 KB of it), and ZMK
-#                     at INFO level (CONFIG_ZMK_LOGGING_MINIMAL=y; this module's
-#                     own lines are INFO either way). For ZMK's DEBUG add
-#                     --kconfig CONFIG_ZMK_LOGGING_MINIMAL=n.
+#                     at INFO level (CONFIG_ZMK_LOGGING_MINIMAL=y). For ZMK's
+#                     DEBUG add --kconfig CONFIG_ZMK_LOGGING_MINIMAL=n. This
+#                     module's own lines have a level of their own, INFO by
+#                     default: --kconfig CONFIG_BEACON_LOG_LEVEL_WRN=y leaves
+#                     only its warnings and errors.
 #   --reset           erase the sprite room, where the device keeps the pack it
 #                     received last, at every boot
 #                     (CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START=y, whose help

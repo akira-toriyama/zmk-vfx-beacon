@@ -47,7 +47,7 @@
 #include "status_observer.h"
 #include "status_payload.h"
 
-LOG_MODULE_REGISTER(beacon_observer, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_observer, CONFIG_BEACON_LOG_LEVEL);
 
 /* Zephyr runs one scan at a time (bt_le_scan_start()), and a split central scans
  * for its halves: whichever of the two starts second gets -EALREADY and hears
@@ -86,7 +86,7 @@ static uint8_t last_keys;
 static uint32_t key_restarts;
 static uint8_t key_restart_jump;
 
-/* Valid payloads since the last stats line (logging builds only). */
+/* Valid payloads since the last minute line (CONFIG_BEACON_LOG_INF only). */
 static atomic_t payload_count;
 /* The receiver's request to keep the scan off (beacon_observer_scan_pause). */
 static atomic_t scan_paused;
@@ -117,10 +117,11 @@ static void log_stats(struct k_work *work) {
     const uint32_t restarts = key_restarts;
     const uint8_t jump = key_restart_jump;
     k_spin_unlock(&status_lock, key);
+    /* Not inside LOG_INF(), as in start_scan(). */
+    const long payloads = (long)atomic_set(&payload_count, 0);
 
     LOG_INF("%ld status payloads in %d s; so far %u keystrokes, %u counter restarts (last jump %u)",
-            (long)atomic_set(&payload_count, 0), LOG_PERIOD_MS / 1000, keystrokes, restarts,
-            jump);
+            payloads, LOG_PERIOD_MS / 1000, keystrokes, restarts, jump);
     k_work_schedule(&stats_work, K_MSEC(LOG_PERIOD_MS));
 }
 
@@ -176,7 +177,7 @@ static void scan_cb(const bt_addr_le_t *addr, int8_t rssi, uint8_t adv_type,
     status.last_ms = now_ms;
     k_spin_unlock(&status_lock, key);
 
-    if (IS_ENABLED(CONFIG_LOG)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF)) {
         atomic_inc(&payload_count);
         if (changed) {
             k_work_submit(&log_change_work);
@@ -192,10 +193,10 @@ static void start_scan(struct k_work *work) {
     ARG_UNUSED(work);
 
     if (atomic_get(&scan_paused)) {
-        /* Not inside LOG_INF(): without CONFIG_LOG its arguments are not evaluated. */
+        /* Not inside LOG_INF(): when the level or a runtime filter leaves the
+         * line out, its arguments are not evaluated. */
         int stop_err = bt_le_scan_stop();
         LOG_INF("scan paused (%d)", stop_err);
-        ARG_UNUSED(stop_err);
         return;
     }
 
@@ -224,7 +225,7 @@ static int status_observer_init(void) {
     }
 
     k_work_schedule(&start_scan_work, K_NO_WAIT);
-    if (IS_ENABLED(CONFIG_LOG)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF)) {
         k_work_schedule(&stats_work, K_MSEC(LOG_PERIOD_MS));
     }
     return 0;
