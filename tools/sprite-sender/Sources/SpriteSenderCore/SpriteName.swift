@@ -2,9 +2,9 @@ import Foundation
 
 /// The sprite name of a pack: 15 bytes of UTF-8 at most, all printable ASCII
 /// or all katakana (tools/sprite_pack.py check_name: the two fonts of the HP
-/// bar). Which name a GIF gets is tools/name_dictionary.py's rule, where the
-/// Actions route can share it (the user's rule, canon t-rq9h: katakana when it
-/// can be shown, else as before); here is only what to do with the tool's line.
+/// bar). Which name a GIF gets is tools/name_dictionary.py's rule (the katakana
+/// name when the bar can show it, else the English one), where the Actions route
+/// can share it; here is only what to do with the tool's line.
 public enum SpriteName {
     public static let maxBytes = 15
 

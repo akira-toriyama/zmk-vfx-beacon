@@ -68,8 +68,8 @@ public struct Report: Equatable, Sendable {
         return "other"
     }
 
-    /// One line for a log. The name is the sprite's subject, so only its
-    /// alphabet (nameKind).
+    /// One line, for the log and for `report`'s stdout. The name is the
+    /// sprite's subject, so only its alphabet (nameKind).
     public var line: String {
         let resultName = Result(rawValue: result).map { "\($0)" } ?? "\(result)"
         let sourceName = Source(rawValue: source).map { "\($0)" } ?? "\(source)"

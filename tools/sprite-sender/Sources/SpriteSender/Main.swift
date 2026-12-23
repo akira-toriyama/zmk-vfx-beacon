@@ -13,7 +13,7 @@ import SpriteSenderCore
 ///   sprite-sender send <pack.spk>
 ///       One pack as it is: the hardware check.
 ///   sprite-sender report
-///       Connect, print the device's report, leave.
+///       Connect, print the device's report as one line on stdout, leave.
 ///   sprite-sender colours --config <sender.json> [--count N]
 ///       The colours the sprite on the device shows most, from the GIF the
 ///       state names (the one tried last) and its back view when the
@@ -24,85 +24,38 @@ import SpriteSenderCore
 ///       slots 0.. Nothing is sent.
 ///
 /// Exit codes: Exit.swift. Nothing it prints names a GIF or the sprite, but
-/// some of it can point to the GIF: the log's lines (Log.swift) and the
-/// colours line, which sprite_colours.py gives anyone who runs it over the
-/// same public collection. So none of it goes anywhere public.
+/// some of it can point to the GIF: the log's lines and the report (Log.swift),
+/// and the colours line, which sprite_colours.py gives anyone who runs it over
+/// the same public collection. So none of it goes anywhere public.
 @main
 enum Main {
     static let version = "0.1.0"
-    static let usage = """
-        usage: sprite-sender daily --config <sender.json> [--dry-run]
-               sprite-sender send <pack.spk>
-               sprite-sender report
-               sprite-sender colours --config <sender.json> [--count N]
-               sprite-sender --help | --version
-        """
 
     static func main() {
-        var args = Array(CommandLine.arguments.dropFirst())
-        if args.contains("--help") || args.contains("-h") {
-            print(usage)
-            Exit.ok()
+        let command: Command
+        do {
+            command = try Command(Array(CommandLine.arguments.dropFirst()))
+        } catch {
+            Exit.usage(error.description)
         }
-        if args.contains("--version") || args.contains("-V") {
+        switch command {
+        case .help:
+            print(Command.usage)
+            Exit.ok()
+        case .version:
             print("sprite-sender \(version)")
             Exit.ok()
-        }
-        guard let verb = args.first else { Exit.usage(usage) }
-        args.removeFirst()
-        switch verb {
-        case "daily":
-            var config: String?
-            var dryRun = false
-            var i = 0
-            while i < args.count {
-                switch args[i] {
-                case "--config":
-                    guard i + 1 < args.count else { Exit.usage("--config needs a path") }
-                    config = args[i + 1]
-                    i += 2
-                case "--dry-run":
-                    dryRun = true
-                    i += 1
-                default:
-                    Exit.usage("unknown argument '\(args[i])'\n\(usage)")
-                }
-            }
-            guard let config else { Exit.usage("daily needs --config <sender.json>") }
+        case .daily(let config, let dryRun):
             daily(configPath: config, dryRun: dryRun)
-        case "send":
-            guard args.count == 1 else { Exit.usage("send takes one pack\n\(usage)") }
-            guard let pack = FileManager.default.contents(atPath: args[0]), !pack.isEmpty else {
+        case .send(let path):
+            guard let pack = FileManager.default.contents(atPath: path), !pack.isEmpty else {
                 Exit.usage("cannot read the pack")
             }
             Sender(payload: pack).run()
-        case "report":
-            guard args.isEmpty else { Exit.usage("report takes no argument\n\(usage)") }
+        case .report:
             Sender(payload: nil).run()
-        case "colours":
-            var config: String?
-            var count: Int?
-            var i = 0
-            while i < args.count {
-                switch args[i] {
-                case "--config":
-                    guard i + 1 < args.count else { Exit.usage("--config needs a path") }
-                    config = args[i + 1]
-                    i += 2
-                case "--count":
-                    guard i + 1 < args.count, let n = Int(args[i + 1]), n >= 1 else {
-                        Exit.usage("--count takes a whole number from 1")
-                    }
-                    count = n
-                    i += 2
-                default:
-                    Exit.usage("unknown argument '\(args[i])'\n\(usage)")
-                }
-            }
-            guard let config else { Exit.usage("colours needs --config <sender.json>") }
+        case .colours(let config, let count):
             colours(configPath: config, count: count)
-        default:
-            Exit.usage("unknown command '\(verb)'\n\(usage)")
         }
     }
 
@@ -114,12 +67,8 @@ enum Main {
         }
         do {
             return try SenderConfig(json: json, base: configURL.deletingLastPathComponent())
-        } catch SenderConfig.Error.badRange {
-            Exit.usage("bad config file: range is not \"<first> ~ <last>\" or \"<first> ~\" (ASCII digits from 1, the ASCII tilde)")
-        } catch SenderConfig.Error.orderIsGone {
-            Exit.usage("bad config file: order is gone: the collection is <number>.gif files, in number order, and range counts those numbers")
         } catch {
-            Exit.usage("bad config file: \(error)")
+            Exit.config("\(error)")
         }
     }
 
@@ -135,7 +84,7 @@ enum Main {
         let candidates = Rotation.candidates(entries, range: config.range)
         let last = fm.contents(atPath: config.stateFile.path).flatMap(Rotation.number(inState:))
         guard let chosen = Rotation.next(after: last, in: candidates) else {
-            Exit.failure(config.range == nil ? "the front directory has no <number>.gif" : "the front directory has no <number>.gif in the range")
+            Exit.failure("the front directory has no <number>.gif\(config.range == nil ? "" : " in the range") (ASCII digits from 1, no leading zero)")
         }
         // Neither the chosen GIF's number, which names the subject
         // (Log.swift), nor what gives it: the range's bounds or a missing
@@ -160,20 +109,19 @@ enum Main {
         do {
             pack = try Packer.pack(front: front, back: back, name: choice.name)
         } catch {
-            Exit.failure("the converter refused the GIF: \(error)")
+            Exit.failure("no pack: \(error)")
         }
         guard !pack.isEmpty else { Exit.failure("the converter wrote an empty pack") }
-        Log.line("pack: \(pack.count) bytes, \(back == nil ? 1 : 2) animations")
+        Log.line("pack: \(pack.count) bytes, \(back == nil ? "1 animation" : "2 animations")")
         if dryRun {
             Exit.ok()
         }
         Sender(payload: pack).run()
     }
 
-    /// The GIF the state names is the sprite on the device, unless its
-    /// transfer failed today (the state moves before the transfer, Rotation):
-    /// then yesterday's sprite plays and the caller, which runs this after a
-    /// daily that succeeded, never asks.
+    /// The GIF the state names is the sprite on the device only after a daily
+    /// that succeeded (the state moves before the transfer, Rotation), so that
+    /// is when the caller runs this.
     static func colours(configPath: String, count: Int?) -> Never {
         let config = config(at: configPath)
         guard let last = FileManager.default.contents(atPath: config.stateFile.path).flatMap(Rotation.number(inState:)) else {
@@ -191,15 +139,19 @@ enum Main {
         Exit.ok()
     }
 
-    /// The GIF's sprite name, before the state moves: a CSV that is not what
-    /// the tool reads is a config error, which costs no GIF of the rotation.
+    /// The GIF's sprite name, before the state moves, so that no failure here
+    /// costs a GIF of the rotation: a CSV that cannot be read is a day skipped,
+    /// like the config file, and one the tool refuses is a config error.
     static func spriteName(_ config: SenderConfig, of number: Int) -> SpriteName.Choice {
         guard let csv = config.namesFile else { return SpriteName.choose(number: number, toolOutput: nil) }
+        guard isRegularFile(csv.resolvingSymlinksInPath()) else {
+            Exit.failure("the names CSV is not a readable file")
+        }
         do {
             let output = try Tools.run("name_dictionary.py", [csv.path, "--number", String(number)])
             return SpriteName.choose(number: number, toolOutput: output)
         } catch Tools.Error.exited(_, 2, let message?) {
-            Exit.usage(message)
+            Exit.config(message)
         } catch {
             Exit.failure("no sprite name: \(error)")
         }

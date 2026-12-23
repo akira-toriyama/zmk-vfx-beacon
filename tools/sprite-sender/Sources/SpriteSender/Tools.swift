@@ -21,7 +21,7 @@ enum Tools {
 
     enum Error: Swift.Error, CustomStringConvertible {
         /// The tool's exit status and its own `<tool>:` line when it printed
-        /// one. A Python traceback (a pack that cannot be written, say) can name
+        /// one. A Python traceback (an error the tool does not catch) can name
         /// the GIF's path, so nothing else of its stderr is kept.
         case exited(tool: String, status: Int32, message: String?)
 

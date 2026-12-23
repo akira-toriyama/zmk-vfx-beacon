@@ -15,8 +15,8 @@ import Foundation
 /// Without it, every `<number>.gif` of the front directory.
 /// `names` is optional: the CSV tools/name_dictionary.py takes a GIF's sprite
 /// name from. Without it the name is the number (SpriteName.choose).
-/// `order` is a config error: the order file went with the numbered collection,
-/// and a config that still names one was written for a sender that read it.
+/// Any other key is a config error: ignored, a misspelled optional key would
+/// change the run without a word.
 public struct SenderConfig: Equatable, Sendable {
     public var frontDirectory: URL
     public var backDirectory: URL?
@@ -35,45 +35,67 @@ public struct SenderConfig: Equatable, Sendable {
         self.namesFile = namesFile
     }
 
-    private struct File: Decodable {
-        var front: String
-        var back: String?
-        var state: String
-        /// Only to refuse it: JSONDecoder ignores a key that is not declared.
-        var order: String?
-        var range: String?
-        var names: String?
+    private enum Key: String, CaseIterable {
+        case front, back, state, range, names
     }
 
-    public enum Error: Swift.Error, Equatable {
-        case notAnObject(String)
+    /// The descriptions name keys and never a value: they reach the log.
+    public enum Error: Swift.Error, Equatable, CustomStringConvertible {
+        case notJSON
+        case notAnObject
+        case unknownKey(String)
+        case missingKey(String)
+        case notAString(String)
         case emptyPath(String)
-        /// Without the text: this error reaches the log.
         case badRange
-        case orderIsGone
+
+        public var description: String {
+            switch self {
+            case .notJSON: return "the file is not JSON"
+            case .notAnObject: return "the file is not a JSON object"
+            case .unknownKey(let key):
+                return "\(key.debugDescription) is not a key (\(Key.allCases.map(\.rawValue).joined(separator: ", ")))"
+            case .missingKey(let key): return "\(key) is missing"
+            case .notAString(let key): return "\(key) is not a string"
+            case .emptyPath(let key): return "\(key) is empty"
+            case .badRange:
+                return "range is not \"<first> ~ <last>\" or \"<first> ~\" (ASCII digits from 1, the ASCII tilde)"
+            }
+        }
     }
 
     /// Parses the file's bytes; `base` is the directory the relative paths
-    /// resolve against (the config file's).
-    public init(json: Data, base: URL) throws {
-        let file: File
-        do {
-            file = try JSONDecoder().decode(File.self, from: json)
-        } catch {
-            throw Error.notAnObject(String(describing: error))
+    /// resolve against (the config file's). An optional key set to null counts
+    /// as left out.
+    public init(json: Data, base: URL) throws(Error) {
+        guard let value = try? JSONSerialization.jsonObject(with: json, options: .fragmentsAllowed) else {
+            throw .notJSON
         }
-        guard file.order == nil else { throw Error.orderIsGone }
-        func resolve(_ path: String, _ key: String) throws -> URL {
-            guard !path.isEmpty else { throw Error.emptyPath(key) }
+        guard let object = value as? [String: Any] else { throw .notAnObject }
+        // The unknown keys first, so that a misspelled `front` is named and not
+        // only missed; the least of them, as a dictionary has no order.
+        if let key = object.keys.filter({ Key(rawValue: $0) == nil }).min() { throw .unknownKey(key) }
+
+        func text(_ key: Key) throws(Error) -> String {
+            guard let value = object[key.rawValue] else { throw .missingKey(key.rawValue) }
+            guard let text = value as? String else { throw .notAString(key.rawValue) }
+            return text
+        }
+        func path(_ key: Key) throws(Error) -> URL {
+            let path = try text(key)
+            guard !path.isEmpty else { throw .emptyPath(key.rawValue) }
             return URL(fileURLWithPath: path, relativeTo: base).standardizedFileURL
         }
-        frontDirectory = try resolve(file.front, "front")
-        backDirectory = try file.back.map { try resolve($0, "back") }
-        stateFile = try resolve(file.state, "state")
-        if let text = file.range {
-            guard let numbers = Rotation.NumberRange(text) else { throw Error.badRange }
+        func has(_ key: Key) -> Bool {
+            object[key.rawValue].map { !($0 is NSNull) } ?? false
+        }
+        frontDirectory = try path(.front)
+        backDirectory = has(.back) ? try path(.back) : nil
+        stateFile = try path(.state)
+        if has(.range) {
+            guard let numbers = Rotation.NumberRange(try text(.range)) else { throw .badRange }
             range = numbers
         }
-        namesFile = try file.names.map { try resolve($0, "names") }
+        namesFile = has(.names) ? try path(.names) : nil
     }
 }
