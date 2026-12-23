@@ -111,73 +111,35 @@ per-key LEDs, is the lantern.
    and the workflow's `@main` to the first, and this module's `revision` to
    the second. To follow ZMK again, set the first two back to `main`.
 
-2. The keyboard: three lines in the central's own conf, the central half's
-   (`config/corne_left.conf` for ZMK's Corne, whose left half is the
-   central by its shield's default) or the dongle's
-   (`config/<shield>_dongle.conf`), and the first two in the conf of a
-   keyboard that is not a split (`config/reviung41.conf` for ZMK's
-   Reviung41). ZMK merges every conf whose name prefixes the shield
-   (`corne.conf` and `corne_left.conf` for `corne_left`), so the central's
-   own conf reaches the central alone; on a peripheral the lines drop out
-   with Kconfig warnings, since the broadcaster exists only on the central,
-   and so does the third on a keyboard that is not a split, since the
-   fetching exists only on a split central.
+2. The keyboard: one line, in the conf of its central, the device that runs the
+   keymap:
 
    ```
    CONFIG_BEACON_STATUS_BROADCAST=y
-   CONFIG_BT_EXT_ADV_MAX_ADV_SET=2
-   CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING=y
    ```
 
-   The first builds the broadcaster. The second is required with it: the
-   broadcaster selects `CONFIG_BT_EXT_ADV`, under which ZMK's own
-   connectable advertising takes one set of the same pool, whose default is
-   1 (asserted at build time). The third is the halves' batteries on a
-   split: ZMK's peripheral battery events, which a central raises only with
-   this line, off by ZMK's default; without it the build passes and the
-   halves' readings stay empty, so a dongle's Prospector Dongle shows an
-   empty bar and `--/100` (read from the code, not tried). The batteries are
-   a choice: the broadcaster works without the line (the key presses and the
-   modifiers, which the screen and the sprite follow).
+   | The keyboard | Its central's conf |
+   | --- | --- |
+   | A split, a half the central | The central half's: `config/corne_left.conf` for ZMK's Corne, whose left half is the central by its shield's default. |
+   | A split with a dongle | The dongle's: `config/<shield>_dongle.conf`. A Prospector that is the dongle today first hands that role to another central (step 3). |
+   | Not a split | The keyboard's: `config/reviung41.conf` for ZMK's Reviung41. |
 
-   The payload carries two batteries, the left half's and the right half's.
-   A keyboard that is not a split, and a split central with one peripheral,
-   a central half, send their own level, ZMK's battery level
-   (`CONFIG_ZMK_BATTERY_REPORTING`, on by default with BLE; without it no
-   battery is sent at all, and ZMK's own split code does not link with the
-   third line), as the left half's, and the half the central connects to
-   fills the other: so the bar is the mean of both halves on a keyboard
-   whose central is a half, and the keyboard's own level on one that is not
-   a split. A split central with two peripherals or more, a dongle, sends
-   none of its own: its first two fill both, in the order it first heard
-   them. A keyboard whose central is its right half adds
-   `CONFIG_BEACON_OWN_BATTERY_RIGHT=y` (its left half then fills the left
-   one); a dongle with one peripheral adds
-   `CONFIG_BEACON_OWN_BATTERY_NONE=y`, and a central half with two
-   peripherals or more `CONFIG_BEACON_OWN_BATTERY_LEFT=y` or `_RIGHT=y`,
-   which leaves its second peripheral out.
+   The line needs ZMK's own Bluetooth (`CONFIG_ZMK_BLE`), the default on a
+   wireless board. ZMK merges every conf whose name prefixes the shield's,
+   `corne.conf` and `corne_left.conf` for `corne_left`, so a line in a conf that
+   the halves share reaches the peripheral too. The broadcaster exists on a
+   central alone: on the peripheral the line drops out with a Kconfig warning,
+   and the build goes on.
 
-   ZMK `main` compiles the fetching with a write it does not bounds-check
-   ([zmk#3522](https://github.com/zmkfirmware/zmk/issues/3522); the fix,
-   [zmk#3556](https://github.com/zmkfirmware/zmk/pull/3556), is open): the
-   disconnect of any Bluetooth connection that is not a half's, a host's,
-   makes the central write a 0 to index 234 of an array of one byte per
-   peripheral (a single byte on a keyboard whose central is a half), which
-   on the issue's keyboard zeroed a variable of the Bluetooth controller
-   (late radio events, then a fatal controller assert); a config
-   repository that patches ZMK can carry the fix (The one consumer, below,
-   does), but ZMK's reusable workflow applies no patch, so a central it
-   builds from ZMK `main` that hosts connect to over Bluetooth carries the
-   bug until the fix merges.
+   With this line the Prospector Dongle shows the central's own battery, and its
+   sprite follows the key presses. A dongle sends no battery of its own, so
+   behind one the bar stays empty, with `--/100` (read from the code, not
+   tried). The batteries of the halves that the central connects to take a
+   second line (Then, as you want them: the halves' batteries).
 
-   The broadcaster has run only on a USB-powered dongle with no Bluetooth
-   host; on a central half like the Corne's, on a keyboard that is not a
-   split like the Reviung41, next to a host over Bluetooth and on battery,
-   it is built, not tried. The advertisement goes out in plaintext to anyone
-   in range; what it tells, and the untried cases, are in The status
-   advertisement, below. The check builds' confs are these three lines,
-   [config/corne_left.conf](config/corne_left.conf), and the first two,
-   [config/reviung41.conf](config/reviung41.conf).
+   The advertisement goes out in plaintext to anyone in range. The status
+   advertisement, below, says what it tells and on which keyboards it is
+   untried.
 
 3. The Prospector Dongle: a device of its own, with its own target in
    `build.yaml` next to the keyboard's:
@@ -214,7 +176,7 @@ per-key LEDs, is the lantern.
    - Build the keyboard's dongle shield for another board, without
      `prospector_adapter`.
 
-   Step 2's lines go into the new central's conf. Before the new firmware,
+   Step 2's line goes into the new central's conf. Before the new firmware,
    flash ZMK's `settings_reset` image onto every part of the keyboard, the new
    central included; after it, have every host forget the keyboard and pair it
    again
@@ -222,8 +184,8 @@ per-key LEDs, is the lantern.
    A part that keeps its bond with the Prospector advertises to the Prospector
    alone, and the new central never finds it. When the new central is a
    dongle, switch the left half on first: the first half that a dongle hears
-   fills the left battery byte (The status advertisement, below). The
-   Prospector needs no reset, since its image keeps no Bluetooth settings.
+   fills the left battery byte (Then, as you want them: the halves' batteries).
+   The Prospector needs no reset, since its image keeps no Bluetooth settings.
    These steps are ZMK's; they are not tried with this module.
 
    The shield needs no conf in the config repository. A
@@ -249,43 +211,84 @@ per-key LEDs, is the lantern.
      `&st7789v`, a label it does not have.
 
    The screen itself is `CONFIG_BEACON_SCREEN`, which the shield turns on.
-   Another display device that is not a keyboard can take it in its own
-   conf, with ZMK's custom status screen and Bluetooth, and the screen's
-   options follow it (the option's help says what each needs; read from the
-   code: the shield is the only display it has run on).
+   Another display device that is not a keyboard can take it in its own conf.
+   The option's help lists what such a device sets, and the build stops when
+   ZMK's Bluetooth is left on, or the screen has no thread of its own, or ZMK
+   blanks it when idle. The shield is the only display it has run on.
 
-4. Flashing. Both devices take a UF2 image. The Prospector Dongle's first
-   flash is the double-tap (the 1200 baud entry below exists once this
-   module's image runs): double-tap its reset button, and its bootloader
-   mounts as `XIAO-SENSE`; then `cp -X <image>.uf2 /Volumes/XIAO-SENSE/`
-   (ZMK's workflow names the image `prospector-xiao_ble_nrf52840_zmk-zmk.uf2`
-   in its `firmware` artifact, this repository's own build `prospector.uf2`;
-   the `cp` ends with an I/O error: that is the device rebooting into the
-   new firmware). Once this module's image runs, a program that sets its
-   serial port to 1200 baud on purpose (`stty -f <its port> 1200` on macOS,
-   the port found by its product string) reboots it into the bootloader
-   with no hands on the device, and the copy is the same (The serial port,
-   below). `XIAO-SENSE` is the factory bootloader's volume name (Adafruit's
-   upstream build for the plain XIAO nRF52840 names it `XIAO-BOOT`): put one
-   XIAO in its bootloader at a time. The keyboard's central is flashed as its
-   board says; with the 1200 baud entry (Then, as you want them, below) it
-   takes the same touch.
+4. Flashing. Both devices take a UF2 image, copied onto the drive that the
+   device's bootloader mounts:
 
-   Until the keyboard broadcasts, the screen shows a grey `HP` and `--/100`,
-   with an empty name row and nothing above it (this image has no sprite
-   until one is sent or embedded: Then, as you want them, a sprite), and
-   five minutes after boot with no key press it goes dark
+   - **The Prospector Dongle, the first time**: double-tap its reset button. The
+     drive is `XIAO-SENSE` with the factory bootloader, and `XIAO-BOOT` with
+     Adafruit's upstream build for the plain XIAO nRF52840. The image is
+     `prospector-xiao_ble_nrf52840_zmk-zmk.uf2` in the `firmware` artifact of
+     ZMK's workflow, and `prospector.uf2` in this repository's own build. On
+     macOS, `cp -X <image>.uf2 /Volumes/XIAO-SENSE/` copies it and ends with an
+     I/O error: that is the device rebooting into the new firmware.
+   - **The Prospector Dongle, once this module's image runs**: a host mounts the
+     same drive with no hands on the device, by setting its serial port to 1200
+     baud (The serial port, below, has the commands). The copy is the same.
+   - **The keyboard's central**: as its board says, or from the host too, with
+     the 1200 baud entry (Then, as you want them, below).
+
+   Put one XIAO in its bootloader at a time: their drives have the same name.
+
+   Until it hears the keyboard, the Prospector Dongle shows a grey `HP` and
+   `--/100`, with an empty name row and nothing above it (this image has no
+   sprite until one is sent or embedded: Then, as you want them, a sprite). Five
+   minutes after boot with no key press it goes dark
    (`CONFIG_BEACON_SCREEN_OFF_AFTER_S`, default 300; `=0` in
-   `config/prospector.conf` keeps it lit); the first key press the keyboard
-   reports lights it. With the keyboard heard, `HP` turns from grey to gold,
-   the bar stays empty with `--/100` until a battery reading arrives, and
-   then fills in colour (The screen, below). The central's own reading comes
-   at its first battery sample; a half's that the central connects to, a
-   dongle's two or a central half's other half, comes only with the third
-   line of the keyboard's conf, above.
+   `config/prospector.conf` keeps it lit), and the first key press that the
+   keyboard reports lights it. Once the keyboard is heard, `HP` is gold, and the
+   bar fills in colour as soon as a battery reading arrives: the central's own
+   comes with its first battery sample. For an `HP` that stays grey, The screen,
+   below, lists the causes.
 
 ### Then, as you want them
 
+- **The halves' batteries:
+  `CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING=y`** in the conf of a
+  split's central. ZMK's central then reads the battery of each half that it
+  connects to, and the bar shows the mean of two batteries. Without the line it
+  shows a central half's own alone, and nothing behind a dongle.
+
+  **Leave it off on a central that a host connects to over Bluetooth** until the
+  ZMK that you build has the fix,
+  [zmk#3556](https://github.com/zmkfirmware/zmk/pull/3556), which is open. With
+  this line ZMK `main` writes out of bounds when a Bluetooth connection ends
+  that is not a half's, a host's
+  ([zmk#3522](https://github.com/zmkfirmware/zmk/issues/3522)): the central
+  writes a 0 to index 234 of an array of one byte per peripheral. On the issue's
+  keyboard that zeroed a variable of the Bluetooth controller: late radio
+  events, then a fatal controller assert. A config repository that patches ZMK
+  can carry the fix (The one consumer, below, does). ZMK's reusable workflow
+  applies no patch.
+
+  The payload carries two batteries, the left half's and the right half's. The
+  choice `BEACON_OWN_BATTERY` says which of them is the central's own, and its
+  peripherals fill the others in the order in which the central first heard them:
+
+  | The keyboard | The two batteries | Its line |
+  | --- | --- | --- |
+  | Not a split | The keyboard's own, as the left. | None |
+  | The left half is the central | Its own and the right half's. | None |
+  | The right half is the central | The left half's and its own. | `CONFIG_BEACON_OWN_BATTERY_RIGHT=y` |
+  | A dongle with two halves or more | Those of the first two that it heard. | None |
+  | A dongle with one peripheral | The peripheral's, as the left. | `CONFIG_BEACON_OWN_BATTERY_NONE=y` |
+  | A central half with two peripherals or more | Its own and that of the first peripheral that it heard. | `CONFIG_BEACON_OWN_BATTERY_LEFT=y` or `CONFIG_BEACON_OWN_BATTERY_RIGHT=y` |
+
+  Every battery comes from ZMK's battery reporting
+  (`CONFIG_ZMK_BATTERY_REPORTING`, on by default with Bluetooth). Without it the
+  broadcaster sends none, and with the fetching line ZMK's own split code does
+  not link.
+- **A second keyboard near: `CONFIG_BEACON_CHANNEL`** (0 to 255, default 0), the
+  same number in the central's conf and in `config/prospector.conf`. The
+  Prospector Dongle shows only what is sent on its own channel, and two keyboards
+  on one channel mix on its screen. So when a second keyboard with this
+  broadcaster is in range, a neighbour's for example, give each keyboard and its
+  Prospector Dongle a number of their own. No number is special, and none hides
+  anything: the payload is plaintext on every channel.
 - **A sprite.** A GIF the screen plays above the HP bar, stepped by the key
   presses (The sprite, below). Three routes, none of which puts the GIF into
   a repository: a local build with the GIF embedded,
@@ -300,8 +303,13 @@ per-key LEDs, is the lantern.
   `config/prospector.conf`. With the receiver on (the default), anyone in
   range can connect, replace the sprite and read the name of the sprite
   playing (no pairing, no encryption), and the status pauses while they stay
-  connected. With it off the device only listens and never transmits over BLE,
-  and the sprite sender cannot reach it. The sprite room is not read either: a
+  connected. The device bounds both: it accepts at most 8 transfers in 24 hours,
+  failed ones included and counted anew after a reboot, and it disconnects a
+  central that starts no transfer within 30 seconds, or whose transfer has not
+  ended 150 seconds after its start.
+
+  With the receiver off the device only listens and never transmits over BLE, and
+  the sprite sender cannot reach it. The sprite room is not read either: a
   pack in it stays in flash, unplayed, until an image with the receiver runs
   again. Only an embedded pack plays, so an image built without
   `CONFIG_BEACON_SPRITE_GIF`, your config's CI image among them, shows the HP
@@ -348,23 +356,32 @@ per-key LEDs, is the lantern.
   ```
 
 - **The keyboard's reflash from the host:
-  `CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD=y`** in the central's conf. The
-  central then reboots into its UF2 bootloader when a host sets its USB
-  serial port to 1200 baud, as the Prospector Dongle does by default (The
-  serial port, below). It needs a USB CDC ACM port and the board's retained
-  boot mode: the XIAO BLE's devicetree carries both, so a central on it
-  needs nothing more; the nice!nano has the boot mode and no port, so a
-  central on it adds the port in its overlay (ZMK reads one config overlay
-  a build and tries the shield's shared name first, `corne.overlay` before
-  `corne_left.overlay`, so with a shared overlay the central gets one of its
-  own over a dtsi both include, as zmk-vfx-lantern's README says in item 2 of
-  The least) and gives `CONFIG_USB_CDC_ACM` the `CONFIG_SERIAL` it depends
-  on, as the same README shows under "The host"
-  ([zmk-config-lantern-check](https://github.com/akira-toriyama/zmk-config-lantern-check)'s
-  central half does so, Building it with ZMK's CI, below; built, not tried
-  on hardware). Without a port the line drops out with a warning. Any
-  program that sets the rate reboots the keyboard, a serial monitor
-  included.
+  `CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD=y`** in the conf of any device of the
+  keyboard that has a USB socket: a half, the central or not, a dongle, or a
+  keyboard that is not a split. The device then reboots into its UF2 bootloader
+  when a host sets its USB serial port to 1200 baud, as the Prospector Dongle
+  does by default (The serial port, below). Any program that sets that rate
+  reboots it, a serial monitor included.
+
+  The board needs a retained boot mode and a USB CDC ACM port; without either
+  the build stops at its Kconfig step. The XIAO BLE's devicetree has both. The
+  nice!nano's has the boot mode and no port, so the device's overlay adds one
+  (built on the nice!nano, not tried on hardware):
+
+  ```dts
+  &zephyr_udc0 {
+      cdc_acm_uart: cdc_acm_uart {
+          compatible = "zephyr,cdc-acm-uart";
+      };
+  };
+  ```
+
+  Every such node is one more serial port on the host, so add it only on a board
+  that has none. ZMK reads one overlay of `config/` a build and tries the
+  shield's shared name first, `corne.overlay` before `corne_left.overlay`. In a
+  config with a shared overlay, the node in it gives both halves a port. For one
+  half alone, move the shared part into a `.dtsi` that an overlay of each half
+  includes.
 
 ### Building it with ZMK's CI
 
@@ -387,18 +404,15 @@ Dongle's (`xiao_ble/nrf52840/zmk` with `prospector`). West fetches the
 module as a project of the manifest and Zephyr finds it by its
 `zephyr/module.yml`; nothing of ZMK is patched.
 [zmk-config-lantern-check](https://github.com/akira-toriyama/zmk-config-lantern-check)
-is that repository for the keyboard's side: the Corne on the nice!nano, the
-left half the central with the three lines, the 1200 baud entry and
-zmk-vfx-lantern, built green by ZMK's workflow
-([the run](https://github.com/akira-toriyama/zmk-config-lantern-check/actions/runs/42452649801)):
-the central half's `.config` lists the broadcaster's lines, the right
-half's none of them. This repository's own checks are the stock Corne left
-half with the three lines alone
-([config/corne_left.conf](config/corne_left.conf); no port, no 1200 baud
-entry, no zmk-vfx-lantern) and the stock Reviung41 with the first two
-([config/reviung41.conf](config/reviung41.conf)), built with the Prospector
-Dongle by its own reusable workflow, which runs the same west build as
-ZMK's (Building this repository, below).
+is such a repository for the keyboard's side: the Corne on the nice!nano, whose
+left half, the central, has the broadcaster, the halves' batteries, the 1200 baud
+entry and zmk-vfx-lantern.
+
+The run shows whether a line took. In the build job of the central, the step
+`corne_left - nice_nano/nrf52840/zmk Kconfig file` lists the options that its
+image has set, and `CONFIG_BEACON_STATUS_BROADCAST=y` must be among them. A line
+whose needs are not met is missing there: it dropped out with a warning, and the
+job stayed green.
 
 ## Pokémon sprites
 
@@ -585,9 +599,8 @@ GitHub Actions, below).
 
 One battle-screen HP bar in a dark box along the bottom: `HP` and a bar with
 its value on it (`65/100`). Its length is the keyboard's battery: the mean
-of the payload's two batteries, or the one that has a reading (a dongle's
-two halves; a central half's own and the other half's; the keyboard's own
-when it is not a split). The bar is green, yellow under 50 % and red
+of the payload's two batteries, or the one that has a reading (Then, as you want
+them: the halves' batteries). The bar is green, yellow under 50 % and red
 under 20 %. A build that plays a named sprite (a received pack's name, or
 `CONFIG_BEACON_SPRITE_NAME`, `--sprite-name`, for the embedded one) shows
 its name on the box's first row, centred, above `HP` and the bar: an ASCII
@@ -596,14 +609,26 @@ name in unscii 16, like
 from [pkmn](https://github.com/nue-of-k/pkmn), two pixels a dot and a pixel
 bolder, the dakuten above the cell; Credits below). A name is at most 15
 bytes of UTF-8, all printable ASCII or all katakana: 15 ASCII characters, or
-5 katakana (`tools/sprite_pack.py` says which characters).
+5 katakana (`tools/sprite_pack.py` says which characters). The screen shows no
+name for a pack whose name is neither.
 
 | Shows | Meaning |
 | --- | --- |
 | A coloured bar and `65/100` | The keyboard's battery (above), from a status advertisement received in the last minute. |
-| An empty bar and `--/100` | The keyboard is heard, but neither battery has a reading: none of the central's own (a dongle sends none; a central without a battery reading has none yet) and none of the halves (off or out of range, not reported since they connected, or not fetched by the central: the third line of The least, the keyboard). |
-| Grey `HP` and `--/100` | No status advertisement in the last minute, or none since the Prospector Dongle started; a broadcaster of another payload version counts as none. |
+| An empty bar and `--/100` | The keyboard is heard, but neither battery has a reading. A dongle sends none of its own, and another central none before its first battery sample. A half has none when it is off or out of range, when it has not reported since it connected, and when the central does not fetch it (Then, as you want them: the halves' batteries). |
+| Grey `HP` and `--/100` | No status advertisement in the last minute, or none since the Prospector Dongle started. |
 | Nothing: the screen is dark | No key press on the keyboard for five minutes. |
+
+An `HP` that stays grey has one of these causes:
+
+- The broadcaster is not in the central's image: its line did not take (Building
+  it with ZMK's CI, above, shows where to look), or that image is not flashed.
+- The two images send and read different versions of the payload. Build both from
+  one commit (The least, step 1).
+- The two images have different channels (`CONFIG_BEACON_CHANNEL`).
+- The keyboard is off, out of range or in ZMK's deep sleep.
+- A central, such as the sprite sender, is connected to the Prospector Dongle,
+  which does not hear the keyboard meanwhile.
 
 The screen turns off when the keyboard has not been typed on for five minutes
 (`CONFIG_BEACON_SCREEN_OFF_AFTER_S`, default 300; 0 keeps it lit): the
@@ -620,37 +645,41 @@ build with a named embedded sprite.
 
 ### The status advertisement
 
-What the keyboard's central sends and the Prospector Dongle reads: 9 bytes
+What the keyboard's central sends and the Prospector Dongle reads: 10 bytes
 of manufacturer data, the advertisement's only content, in a legacy,
 non-connectable, non-scannable advertisement on a second advertising set
-next to ZMK's own, every 200 ms for as long as the central runs. A key
-press, a confirmed modifier and its release refresh the payload, which goes
-on air at the next advertising event (at most about 210 ms later) and adds
-no advertisement. The layout is this module's own
-([src/status_payload.h](src/status_payload.h)):
+next to ZMK's own, every 200 ms for as long as the central runs. A key press and
+a change of the modifiers refresh the payload, which goes on air at the next
+advertising event (at most about 210 ms later) and adds no advertisement. The
+layout is this module's own ([src/status_payload.h](src/status_payload.h)):
 
 | Byte | What |
 | --- | --- |
 | 0-1 | The company id `FF FF`, no company's. |
 | 2-3 | The magic `56 42` (`VB`). |
-| 4 | The layout's version, 2. |
-| 5 | The left half's battery in percent, 0 for no reading. |
-| 6 | The right half's battery, the same way. |
-| 7 | A count of key presses, every key, either half's on a split, modulo 256. |
-| 8 | The modifiers held, as the HID modifier byte (bit 0 left Ctrl to bit 7 right GUI). |
+| 4 | The layout's version, 3. |
+| 5 | The channel, `CONFIG_BEACON_CHANNEL`. |
+| 6 | The left half's battery in percent, 0 for no reading (Then, as you want them: the halves' batteries). |
+| 7 | The right half's battery, the same way. |
+| 8 | A count of key presses, every key, either half's on a split, modulo 256. |
+| 9 | The modifiers held, as the HID modifier byte (bit 0 left Ctrl to bit 7 right GUI). |
 
-The central's own level goes into the battery byte
-`CONFIG_BEACON_OWN_BATTERY` names, the left by default and neither on a
-split central with two peripherals or more, a dongle; its peripherals fill
-the others, in ZMK's slot order, the order the central first heard them: a
-dongle's two halves; a central half's own and the other half's; the
-keyboard's own when it is not a split. A modifier counts once a hold is
-confirmed (pressed for 0.2 s, or a non-modifier key pressed under it; a
-layer key or another modifier confirms nothing), and is kept on air until
-0.25 s after its confirmation even when released sooner. Nothing pauses the
-advertisement for idle; ZMK's deep sleep (`CONFIG_ZMK_SLEEP`, off by
-default) powers the central off and stops it with the rest, and the wake is
-a boot, which starts the count over.
+The Prospector Dongle adds up the differences between one count of key presses
+and the next, so a lost payload loses no press. After more than a second without
+a payload it starts again from the next one, and the presses of that time are not
+counted.
+
+A modifier is in the payload once it is a hold: its keycode held for 0.2 s, or a
+non-modifier key pressed while it is down. A layer key or another modifier
+confirms nothing. The modifier of a lazy sticky key (`lazy` on a
+`zmk,behavior-sticky-key`) is there at once, with the key that it is for. A
+modifier stays until the last key that holds it is released, and for 0.45 s after
+its confirmation at least, so that a quick Shift+letter goes out in two
+advertisements.
+
+Nothing pauses the advertisement for idle. ZMK's deep sleep (`CONFIG_ZMK_SLEEP`,
+off by default) powers the central off and stops it with the rest, and the wake
+is a boot, which starts the count over.
 
 Any change to the layout is a new version, and the Prospector Dongle takes
 only its own: both ends are built from one commit, and across a change the
@@ -662,11 +691,12 @@ alone, and a device knows only whether USB powers it).
 It goes out in plaintext, with no pairing: anyone with a Bluetooth scanner in
 range reads the batteries, how many keys were pressed in each 200 ms and
 which modifiers are held, never which keys; and the keyboard's address stays
-the same for a whole boot, so a session can be followed. The Prospector
-Dongle takes the payload of any keyboard in range, with no filter: two
-broadcasting keyboards in one room mix on its screen, the battery following
-whichever it heard last and the presses miscounted. A keyboard running
-t-ogura's prospector-zmk-module does not show, nor does this module's
+the same for a whole boot, so a session can be followed.
+
+The Prospector Dongle takes the payloads of its own version and channel, from any
+keyboard in range. Two keyboards on one channel mix on its screen: the battery
+follows whichever it heard last, and the presses are miscounted. A keyboard
+running t-ogura's prospector-zmk-module does not show, nor does this module's
 keyboard show on that module's scanner: the two share the company id and
 differ in the magic and the length (read from the code, not tried).
 
@@ -687,31 +717,83 @@ On USB the Prospector Dongle is one CDC ACM serial port, product string
 `Prospector Dongle`, and no keyboard: no HID device at all, under ZMK's
 default USB IDs, which most ZMK devices keep. Find its port by that product
 string, never by a `/dev/cu.usbmodem*` name, which follows the USB socket it
-is plugged into, nor by its USB IDs. The port's rate is a command:
+is plugged into, nor by its USB IDs. [tools/beacon_port.py](tools/beacon_port.py)
+does so on macOS and Linux. It is one file and needs only Python 3.9 or later:
 
-- 1200 baud reboots the device into its UF2 bootloader, whose volume is
-  `XIAO-SENSE` with the factory bootloader (The least, step 4)
-  (`CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD`, on by default for the shield): a
-  host flashes it with no hands on the device by setting the
-  rate, waiting for the volume, copying the image onto it and waiting for
-  the device to come back. A keyboard's central with the option takes the
-  same touch.
-- 2400 baud makes the device render its screen once more and send it over
-  the port, band by band and closed by a CRC-32 (`CONFIG_BEACON_SCREEN_DUMP`,
-  on by default for the shield; the format is the header of
-  [src/screen_dump.c](src/screen_dump.c)): a host sets 2400, reads the
-  bands and sets 115200 again. The screen stands still while the
-  picture goes out, and a logging build leaves out the log lines of that
-  moment. The picture is what the device draws, not what the backlight
-  shows: a dark screen gives the picture it would show when lit. It shows
-  whatever sprite plays, the sprite room's included (the default image
-  plays the room's pack), and its name: keep any picture of a device that
-  plays a sprite out of repositories, like the GIF.
+```sh
+curl -O https://raw.githubusercontent.com/akira-toriyama/zmk-vfx-beacon/<commit sha>/tools/beacon_port.py
+python3 beacon_port.py ports                  # this machine's USB serial ports, each with its product string
+python3 beacon_port.py port                   # the Prospector Dongle's; --name <product string> for another device's
+python3 beacon_port.py shot --out <file.png>  # a picture of the screen, by the 2400 baud below
+```
 
-So never set the port to either rate by accident: any program that sets it,
-a serial monitor or `stty` included, does the same. A logging build
-(`--logging`, Building this repository) writes its log on the port at
-115200; a plain build keeps the port silent.
+The port's rate is a command:
+
+- **1200 baud** reboots the device into its UF2 bootloader
+  (`CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD`, on by default for the shield), so a
+  host flashes it with no hands on the device: it sets the rate, waits for the
+  drive, copies the image onto it (The least, step 4) and waits for the device
+  to come back. On macOS `stty -f "$(python3 beacon_port.py port)" 1200` sets
+  the rate; on Linux it is `stty -F`, not tried. A device of the keyboard with
+  the option takes the same touch.
+- **2400 baud** makes the device render its screen once more and send it over the
+  port, band by band and closed by a CRC-32 (`CONFIG_BEACON_SCREEN_DUMP`, on by
+  default for the shield; the header of [src/screen_dump.c](src/screen_dump.c)
+  is the format). `beacon_port.py shot` writes it as a PNG and sets 115200 again.
+  The dump is a part of the 1200 baud entry: a build without that option has no
+  dump either. The screen stands still while the picture goes out, and a logging
+  build leaves out the log lines of that moment. The picture is what the device
+  draws, not what the backlight shows: a dark screen gives the picture it would
+  show when lit. It shows whatever sprite plays, the sprite room's included (the
+  default image plays the room's pack), and its name: keep any picture of a
+  device that plays a sprite out of repositories, like the GIF.
+
+The device acts when the rate changes. A port that is at 1200 or 2400 already
+takes another rate first, and a USB reset sets it to 115200. Never set either
+rate by accident: any program that does, a serial monitor or `stty` included,
+gives the command.
+
+Only the log may share the dump's port. A build that puts Zephyr's serial shell,
+mcumgr's UART transport, the console's input, the Bluetooth monitor or the lines
+of `CONFIG_LOG_MODE_MINIMAL` on it stops, and the message names what to point at
+another UART. `CONFIG_BEACON_SCREEN_DUMP=n` takes the dump out instead.
+
+**The log.** The shield's default image writes nothing to the port. Three lines
+in `config/prospector.conf` make an image that logs to it at 115200
+(`./scripts/build.sh --logging`, Building this repository, adds the same three):
+
+```
+CONFIG_ZMK_USB_LOGGING=y
+CONFIG_USB_CDC_ACM_RINGBUF_SIZE=4096
+CONFIG_ZMK_LOGGING_MINIMAL=y
+```
+
+The second keeps the boot log until a host opens the port, and the third leaves
+out ZMK's debug lines. ZMK's `zmk-usb-logging` snippet is not for this device: it
+adds a second port and moves the log there (read from the code, not tried). For
+the log of the keyboard's central, follow
+[ZMK's USB logging page](https://zmk.dev/docs/development/usb-logging).
+
+The module's own lines have a level of their own, INFO by default.
+`CONFIG_BEACON_LOG_LEVEL_WRN=y` leaves only its warnings and errors, without any
+line of this table (`N` is a number):
+
+| Line | From | What it says |
+| --- | --- | --- |
+| `N status payloads in 60 s; so far N keystrokes, N counter restarts (last jump N)` | The Prospector Dongle, every minute | How well it hears the keyboard, which sends 300 payloads a minute; 264 to 285 arrived from the one keyboard it has run with. 0 is the grey `HP` (The screen, above). A counter restart is a keyboard that rebooted, or a second one on the channel. |
+| `battery left N right N` | The Prospector Dongle, at each change | The two batteries, 0 for no reading. |
+| `screen left N right N (fresh, payload N ms ago, N keystrokes)` | The Prospector Dongle, every minute and at each change of the bar | What the bar shows; `stale` in place of `fresh` is the grey `HP`. |
+| `screen off: no key press for N s`, `screen on: key press` | The Prospector Dongle | `CONFIG_BEACON_SCREEN_OFF_AFTER_S` at work. |
+| `advertising every 200 ms` | The keyboard's central, once | The broadcaster runs. |
+| `advertising, N updates ok, N failed in 60 s; so far N start failures, N keystrokes, N modifiers confirmed; battery N/N` | The keyboard's central, every minute | Healthy with `advertising`, 0 failed and 0 start failures. An update is a payload that changed, so a keyboard at rest has none. Its keystrokes and the Prospector Dongle's grow alike. |
+
+On the central, ZMK's own `Advertising failed to start` comes once each time a
+Bluetooth host connects that is not the selected profile's. It is harmless: the
+broadcaster has ZMK start its advertising again 100 ms later.
+
+The lines about a sprite and its transfer (`sprite ...`, `begin: ...`,
+`end: ...`) hold sizes and counts that can point to the GIF: keep a log that has
+them out of anything public.
 
 ## The sprite
 
@@ -746,19 +828,22 @@ A pack with a back view shows it while a modifier is held on the keyboard and
 the front view otherwise. Only a pack received over BLE has one: the sprite
 sender packs a GIF with its back view when the collection has it (The sprite
 sender, below), while a build embeds the front view alone, so an embedded
-sprite never turns. The keyboard reports a modifier once it is a hold: its
-keycode held 0.2 s (the broadcaster's fixed confirm time, never the keymap's
-tapping term), or a non-modifier key pressed while it is down. So a lone
-modifier key flips the sprite 0.2 s late. A mod-tap held alone sends its
-keycode at ZMK's hold decision and flips it 0.2 s after that (0.4 s after the
-press with ZMK's default `&mt`), or 0.2 s after the press when it holds while
-undecided, which then also flips on a tap held longer; a mod-tap whose hold
-another key decides flips it at once. A quick Shift+letter flips the sprite
-for about half a second; a release flips it back within an advertising
-interval or two. Each switch starts the other view from its first frame. Both
-views are drawn at one scale, the one at which the larger fills the space, so
-the switch changes the drawing's size but not its pixels'. A keyboard that
-falls silent for a second leaves the front view.
+sprite never turns.
+
+The keyboard reports a modifier once it is a hold (The status advertisement,
+above), so a lone modifier key flips the sprite 0.2 s late, whatever the keymap's
+tapping term. A mod-tap held alone sends its keycode at ZMK's hold decision and
+flips it 0.2 s after that (0.4 s after the press with ZMK's default `&mt`), and
+one whose hold another key decides flips it at once. With `hold-while-undecided`
+a mod-tap flips it 0.2 s after the press, on a tap held that long too, and with
+`hold-while-undecided-linger` on every tap (read from the code, not tried). A
+quick Shift+letter flips the sprite for about half a second. After a longer hold,
+the release flips it back within an advertising interval or two.
+
+Each switch starts the other view from its first frame. Both views are drawn at
+one scale, the largest at which both fit the space, so the switch changes the
+drawing's size but not its pixels'. A keyboard that falls silent for a second
+leaves the front view.
 
 The sprite draws itself: the player inflates the frame's picture into a packed
 canvas and scales it straight into the display buffer by nearest neighbour
@@ -822,8 +907,9 @@ as the transfer ends, named as the pack says, and plays again after a reboot
 or a reflash (the UF2 bootloader leaves the room alone). During the transfer
 the last picture stays on the screen; a transfer that fails, or a pack that
 does not fit the box or the LVGL pool, brings the embedded sprite back, or no
-sprite. The keyboard's status is not received while a central is connected,
-and the screen greys only after a minute without it.
+sprite. The keyboard's status is not received while a central is connected:
+the screen greys only after a minute without it, and a dark screen lights at the
+first key press after the connection ends.
 
 There is no pairing and no encryption: anyone in range can connect, write the
 room and read the report (below), which gives the name of the sprite playing,
@@ -1055,18 +1141,28 @@ taller) or the linker (``region `FLASH' overflowed``; Limits, above).
 | Path | What |
 | --- | --- |
 | `boards/shields/prospector/` | The shield: ST7789V2 panel over SPI3, PWM backlight on D6 (P1.11), a dummy kscan (ZMK needs one), one USB CDC ACM port and no HID device, with the status screen on (`CONFIG_BEACON_SCREEN`). `prospector.conf` holds the defaults a consumer can override. |
-| `src/status_observer.c` | The BLE observer. It brings Bluetooth up itself (`CONFIG_ZMK_BLE=n` in the shield, so ZMK never advertises), scans passively without a duplicate filter, and reads each half's battery, the key press count and the modifiers held from the status payload. The scan pauses while the sprite receiver has a central connected. |
-| `src/ble_receiver.c` | `CONFIG_BEACON_SPRITE_RECEIVE`: advertises connectably, takes a sprite pack over one GATT service into the sprite room (the shield overlay's `sprite_partition`, 384 KiB), shows it, and gives it back at boot. The protocol is its header. |
-| `src/status_broadcaster.c` | `CONFIG_BEACON_STATUS_BROADCAST`: on the keyboard's central, a split's or the keyboard itself when it is not a split, sends the status payload as manufacturer data on a second, legacy, non-connectable advertising set next to ZMK's own, every 200 ms; a key press, a modifier confirmed as held (held 0.2 s, the broadcaster's fixed confirm time, or a non-modifier key pressed under it) and its release refresh the payload for the next advertising event. |
-| `src/status_payload.h` | The payload both sides share: 9 bytes, the prefix, the version, the two battery bytes, the key press counter and the modifier byte. |
-| `src/prospector_screen.c` | `CONFIG_BEACON_SCREEN`: ZMK custom status screen (LVGL 9), the HP bar along the bottom and the sprite above it, fed the observer's state every 500 ms; checks at compile time that an embedded GIF fits. |
+| `src/status_observer.c` | The BLE observer. It brings Bluetooth up itself (`CONFIG_ZMK_BLE=n` in the shield, so ZMK never advertises), scans passively without a duplicate filter, and reads each half's battery, the key press count and the modifiers held from the status payloads of its channel. The scan pauses while the sprite receiver has a central connected. |
+| `src/ble_receiver.c` | `CONFIG_BEACON_SPRITE_RECEIVE`: advertises connectably, takes a sprite pack over one GATT service into the sprite room and shows it. The protocol is its header. |
+| `src/sprite_room.c` | The sprite room (the shield overlay's `sprite_partition`, 384 KiB): its flash work, and its erase at boot with `CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START`. |
+| `src/status_broadcaster.c` | `CONFIG_BEACON_STATUS_BROADCAST`: on the keyboard's central, sends the status payload as manufacturer data on an advertising set of its own next to ZMK's (The status advertisement, above). |
+| `src/key_state.c` | Which key presses the broadcaster counts, and when a modifier is a hold. |
+| `src/status_payload.h` | The payload both sides share: 10 bytes, the prefix, the version, the channel, the two battery bytes, the key press counter and the modifier byte. |
+| `src/prospector_screen.c` | `CONFIG_BEACON_SCREEN`: ZMK custom status screen (LVGL 9), the HP bar along the bottom, which it updates from the observer's state every 500 ms, and the sprite above it; checks at compile time that an embedded GIF fits. |
 | `src/hp_bar.c`, `src/hp_bar.h` | The HP bar: `HP`, the bar with its value and, with the name row, the playing sprite's name on the row above; and the mapping of the payload's two batteries to its one level. |
-| `src/sprite.c`, `src/sprite_pack.c` | `CONFIG_BEACON_SPRITE`: the sprite pack player, with a tempo, eight frames per key press, one invalidation per changed picture, an endless loop, the back view of a pack that has one (a received pack) while a modifier is held, and its own nearest-neighbour draw into the display buffer; it plays the embedded pack and, with the receiver, the room's or a received one, and names the HP bar. The pack's reader and inflater are plain C that also compiles on the host. |
-| `src/bootloader_on_1200_baud.c` | `CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD`: setting the serial port to 1200 baud reboots the device into its UF2 bootloader. On by default for the shield; a keyboard's central turns it on in its conf (Then, as you want them). |
-| `src/screen_dump.c` | `CONFIG_BEACON_SCREEN_DUMP`: setting the serial port to 2400 baud makes the device render its screen once more and send it over the port, band by band, with a CRC-32. On by default for the shield. |
-| `src/screen_off.c` | `CONFIG_BEACON_SCREEN_OFF_AFTER_S`: fades the backlight out and blanks the panel once no key press has arrived for that long, and lights both at the next key press. The screen keeps being drawn while it is dark; only the sprite stands still. |
+| `src/font_pkmn.c`, `src/font_pkmn.h` | The katakana font of the name row, generated by `tools/pkmn_font.py`. |
+| `src/sprite.c` | `CONFIG_BEACON_SPRITE_GIF` and `CONFIG_BEACON_SPRITE_RECEIVE`, either or both: the sprite pack player, with one invalidation per changed picture and its own nearest-neighbour draw into the display buffer. It plays the embedded pack and, with the receiver, the room's or a received one, and names the HP bar. |
+| `src/sprite_clock.c` | Which frame of the sprite is due: its tempo, the eight frames of a key press, the endless loop, and the back view of a pack that has one (a received pack) while a modifier is held. |
+| `src/sprite_pack.c`, `src/inflate.c` | The reader of a sprite pack and its inflater. |
+| `src/bootloader_on_1200_baud.c` | `CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD`: setting the serial port to 1200 baud reboots the device into its UF2 bootloader. On by default for the shield; a device of the keyboard turns it on in its conf (Then, as you want them). |
+| `src/screen_dump.c` | `CONFIG_BEACON_SCREEN_DUMP`: setting the serial port to 2400 baud makes the device render its screen once more and send it over the port, band by band, with a CRC-32. It takes the rate from the 1200 baud entry and is on by default for the shield. |
+| `src/screen_off.c` | `CONFIG_BEACON_SCREEN_OFF_AFTER_S`: fades the backlight out and blanks the panel once no key press has arrived for that long, and lights both at the next key press. The screen keeps being drawn while it is dark; only the sprite's tempo stands still. |
 | `src/backlight.c` | Lights the backlight (`CONFIG_BEACON_BACKLIGHT_BRIGHTNESS`) at boot, before LVGL and ZMK's display start, and sets it for `src/screen_off.c`. |
-| `Kconfig` | The `BEACON_*` options: `BEACON_BACKLIGHT_BRIGHTNESS`, `BEACON_BOOTLOADER_ON_1200_BAUD`, `BEACON_OWN_BATTERY`, `BEACON_SCREEN`, `BEACON_SCREEN_DUMP`, `BEACON_SCREEN_OFF_AFTER_S`, `BEACON_SPRITE_GIF`, `BEACON_SPRITE_NAME`, `BEACON_SPRITE_RECEIVE`, `BEACON_STATUS_BROADCAST`. |
+| `Kconfig` | Every `BEACON_*` option, with its help, and the Bluetooth defaults that the broadcaster and the receiver need. |
+| `tools/` | The host's side: `beacon_port.py` (The serial port), `sprite_pack.py` and `sprite_colours.py` (The sprite pack), `name_dictionary.py` and `sprite-sender/` (The sprite sender), `sprite_fetch.py` (Pokémon sprites) and `pkmn_font.py`. |
+| `.github/workflows/prospector-sprite.yml` | The reusable workflow that builds an image with a sprite embedded (A sprite image from GitHub Actions). |
+
+`src/key_state.c`, `src/sprite_clock.c`, `src/sprite_pack.c` and `src/inflate.c`
+are plain C that also compiles on the host, where `scripts/harness/` tests them.
 
 ## Building this repository
 
@@ -1090,15 +1186,17 @@ run that names another target stops.
 The images are build checks as much as firmware: `prospector.uf2`, the
 Prospector Dongle's image and the one the release attaches; `corne_left.uf2`,
 the broadcaster on ZMK's stock split central, the Corne's left half on the
-nice!nano, with the three lines of The least
+nice!nano, with the halves' batteries
 ([config/corne_left.conf](config/corne_left.conf)); and `reviung41.uf2`, the
 broadcaster on ZMK's stock Reviung41 on the nice!nano, a keyboard that is
-not a split, with the first two
-([config/reviung41.conf](config/reviung41.conf)). The last two are built so
-that a change which breaks the broadcaster on stock ZMK fails here (CI also
-checks that every `CONFIG_` line of `config/<shield>.conf` took, since Zephyr
-only warns about one that does not), never attached to a release, never run
-on hardware.
+not a split ([config/reviung41.conf](config/reviung41.conf)). The last two are
+built so that a change which breaks the broadcaster on stock ZMK fails here,
+never attached to a release, never run on hardware.
+
+Every build, a local one too, stops when a `CONFIG_` line of
+`config/<shield>.conf` did not take: Zephyr only warns about such a line, and the
+image would be without it. A build with no option that adds Kconfig lines checks
+the shield's own conf and defaults the same way.
 
 CI builds every `build.yaml` target against ZMK `main` as it is at the time of
 the run, nothing patched: on pull requests, on pushes to `main`, and once a
@@ -1108,9 +1206,10 @@ that it built (The least, step 1).
 
 While a commit since the last release tag moves the version, every push to
 `main` refreshes one rolling draft release with `prospector.uf2` attached, and
-it alone. Until there is such a commit, there is no draft. Publishing the draft
-by hand creates the tag. A release's `prospector.uf2` pairs with a keyboard
-built from that release's tag (The least, step 1).
+it alone. Until there is such a commit, there is no draft. After a push whose
+`prospector` build failed, the draft has no image until a later push builds one.
+Publishing the draft by hand creates the tag. A release's `prospector.uf2` pairs
+with a keyboard built from that release's tag (The least, step 1).
 
 ## The one consumer
 
@@ -1122,18 +1221,18 @@ this module by commit; what was seen on its hardware, and when, is in
 leaves to you:
 
 - [config/imprint_dongle.conf](https://github.com/akira-toriyama/canon/blob/main/config/imprint_dongle.conf)
-  carries the broadcaster's three lines (The least, step 2) on a dongle,
-  beside lines that only its ZMK and Zephyr patches define and its own
-  choices: take the three lines from The least, not the file. Its patches
-  carry the fix of zmk#3522 (the same step).
+  has the broadcaster and the halves' batteries on a dongle, beside lines that
+  only its ZMK and Zephyr patches define and its own choices: take the lines from
+  this README, not the file. Its patches carry the fix of zmk#3522 (Then, as you
+  want them: the halves' batteries).
+- [config/imprint_left.conf](https://github.com/akira-toriyama/canon/blob/main/config/imprint_left.conf)
+  and `imprint_right.conf` have the 1200 baud entry on both halves, neither of
+  which is the central, and
+  [config/cdc_acm_port.dtsi](https://github.com/akira-toriyama/canon/blob/main/config/cdc_acm_port.dtsi)
+  the port that their board lacks.
 - `./scripts/flash-dongle.sh <image.uf2>` flashes a device through the 1200
   baud touch and checks that the volume belongs to that device (The serial
   port).
-- `python3 scripts/dongle.py port prospector` prints the Prospector Dongle's
-  port, found by its USB strings (canon's firmware stamp in the manufacturer
-  string, or the product string on an image without one), and
-  `python3 scripts/dongle.py shot` turns the 2400 baud dump into a PNG (The
-  serial port).
 
 ## Credits and license
 
