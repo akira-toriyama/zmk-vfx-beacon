@@ -37,5 +37,12 @@
         ZMK_MOCK_PRESS(1,0,100)
         ZMK_MOCK_RELEASE(1,0,900)
         ZMK_MOCK_RELEASE(1,2,1000)
+
+        /* The lazy sticky key, tapped, and a plain key too short for the
+         * modifier's own 200 ms. */
+        ZMK_MOCK_PRESS(2,0,100)
+        ZMK_MOCK_RELEASE(2,0,900)
+        ZMK_MOCK_PRESS(1,0,100)
+        ZMK_MOCK_RELEASE(1,0,1000)
     >;
 };

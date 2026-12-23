@@ -13,6 +13,7 @@
 #include <dt-bindings/zmk/kscan_mock.h>
 
 &kscan {
+    rows = <3>;
     columns = <3>;
     /* Position 3 at 30 s, after the peripheral's last key. */
     events = <
@@ -45,6 +46,16 @@
             hold-while-undecided;
             bindings = <&kp>, <&kp>;
         };
+
+        /* Presses the modifier only while ZMK handles the next key's keycode,
+         * which the broadcaster has seen by then. */
+        lazy_sk: lazy_sticky_key {
+            compatible = "zmk,behavior-sticky-key";
+            #binding-cells = <1>;
+            release-after-ms = <2000>;
+            lazy;
+            bindings = <&kp>;
+        };
     };
 
     combos {
@@ -62,8 +73,9 @@
         compatible = "zmk,keymap";
         default_layer {
             bindings = <
-                &kp A &kp B               &kp C
-                &kp D &eager_mt LSHIFT E  &mt LCTRL F
+                &kp A         &kp B               &kp C
+                &kp D         &eager_mt LSHIFT E  &mt LCTRL F
+                &lazy_sk LALT &none               &none
             >;
         };
     };
