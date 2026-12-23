@@ -26,8 +26,8 @@ final class Sender: NSObject {
     /// A pack takes about a tenth of a second a KB: a full room about 40 s.
     static let transferSeconds = 120.0
     /// The device asks for the interval a second after connecting and a Mac
-    /// applies it within another (hardware 2026-10-12); the transfer runs at
-    /// the slow interval when it never comes.
+    /// applies it within another (measured); the transfer runs at the slow
+    /// interval when it never comes.
     static let intervalTries = 10
     static let intervalPollSeconds = 0.5
 
