@@ -53,11 +53,15 @@ final class Sender: NSObject {
         super.init()
     }
 
+    /// The permission belongs to the process macOS holds responsible for the
+    /// run, which is not always the app (package.sh's header).
+    static let notAllowed = "Bluetooth is not allowed for the process macOS holds responsible for this run: the app itself when launchd runs it directly, else the shell, terminal or editor that started it (System Settings > Privacy & Security > Bluetooth)"
+
     /// Before the rotation moves: a denied permission must not cost a GIF a day.
     static func checkAuthorization() {
         let auth = CBCentralManager.authorization
         if auth == .denied || auth == .restricted {
-            Exit.failure("Bluetooth is not allowed for this app (System Settings > Privacy & Security > Bluetooth)")
+            Exit.failure(notAllowed)
         }
     }
 
@@ -196,7 +200,7 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
             arm(seconds: Self.scanSeconds, "no Prospector Dongle found")
             central.scanForPeripherals(withServices: [Self.serviceUUID])
         case .unauthorized:
-            Exit.failure("Bluetooth is not allowed for this app (System Settings > Privacy & Security > Bluetooth)")
+            Exit.failure(Self.notAllowed)
         case .poweredOff:
             Exit.failure("Bluetooth is off")
         case .unsupported:
