@@ -9,7 +9,8 @@
 #
 # A harness is a directory beside this script. run.sh finds it by its file
 # `sources`, so a new one needs no change here nor in CI:
-#   sources    the files of src/ under test, one name a line
+#   sources    the files of src/ under test, one name a line; empty when all of
+#              it is in a header
 #   *.c        the program that calls them, compiled in one command with them
 #   check.py   optional: run.sh runs it with the program's path as its
 #              argument, instead of the program itself
@@ -52,9 +53,10 @@ trap 'rm -rf "$OUT"' EXIT
 
 # run_one NAME: compile the harness and run it; its exit code is the result.
 run_one() {
-  local dir="$HERE/$1" program="$OUT/$1" files=() f
+  local dir="$HERE/$1" program="$OUT/$1" f
+  local files=("$dir"/*.c)
   while read -r f || [ -n "$f" ]; do files+=("$SRC/$f"); done <"$dir/sources"
-  "$CC" "${CFLAGS[@]}" -I "$SRC" -I "$dir" "${files[@]}" "$dir"/*.c -o "$program" || return
+  "$CC" "${CFLAGS[@]}" -I "$SRC" -I "$dir" "${files[@]}" -o "$program" || return
   if [ -f "$dir/check.py" ]; then
     "$PYTHON" "$dir/check.py" "$program"
   else

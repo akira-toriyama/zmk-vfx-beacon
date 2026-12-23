@@ -21,9 +21,9 @@ config BEACON_SCREEN
       ZMK's custom status screen (src/prospector_screen.c): the keyboard's
       battery as an HP bar along the bottom, under the sprite with
       BEACON_SPRITE, from the status advertisement (BEACON_STATUS_BROADCAST)
-      that the observer (src/status_observer.c) scans for passively. The
-      prospector shield turns it on and meets all that follows; no other
-      display has run it.
+      of its channel (BEACON_CHANNEL), which the observer
+      (src/status_observer.c) scans for passively. The prospector shield
+      turns it on and meets all that follows; no other display has run it.
 
       Another display device sets, in its own conf:
       - CONFIG_ZMK_BLE=n, CONFIG_BT=y. The observer enables Bluetooth, on a
@@ -360,9 +360,9 @@ config BEACON_STATUS_BROADCAST
     help
       On the device that runs the keyboard's keymap (a keyboard that is not
       a split, or a split's central: a dongle, or the half that is the
-      central), advertise the status payload (the batteries,
-      BEACON_OWN_BATTERY, a count of key presses and the modifiers held;
-      src/status_payload.h) as manufacturer data in a legacy,
+      central), advertise the status payload (the channel, BEACON_CHANNEL,
+      the batteries, BEACON_OWN_BATTERY, a count of key presses and the
+      modifiers held; src/status_payload.h) as manufacturer data in a legacy,
       non-connectable, non-scannable advertising set next to ZMK's own
       connectable one, refreshed every 200 ms and right after a key press.
       The Prospector Dongle's observer (BEACON_SCREEN) reads it, and so can
@@ -430,5 +430,25 @@ config BEACON_OWN_BATTERY_NONE
     bool "Neither: the peripherals fill both (a dongle)"
 
 endchoice
+
+config BEACON_CHANNEL
+    int "Channel of the status advertisement"
+    range 0 255
+    default 0
+    depends on BEACON_SCREEN || BEACON_STATUS_BROADCAST
+    help
+      A number that ties a display to its keyboard: the broadcaster
+      (BEACON_STATUS_BROADCAST) sends it in every payload, and the screen
+      (BEACON_SCREEN) takes only the payloads that carry its own. Set the same
+      number in both devices' confs. No number is special: 0, the default,
+      is a channel like the others.
+
+      Two keyboards in range on one channel mix on the screen: with a second
+      one near, a neighbour's for example, give each keyboard and its display
+      a channel of their own. When the two ends differ, the screen shows a
+      grey --/100, as with no keyboard in range.
+
+      It is not a radio channel, and it hides nothing: the payload is
+      plaintext, and anyone in range reads it on any channel.
 
 endmenu
