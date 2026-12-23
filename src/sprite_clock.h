@@ -39,7 +39,9 @@ struct sprite_clock_now {
     bool dark;           /* the screen is off */
 };
 
-/* What a tick did. */
+/* What a tick did. Over any ticks and sprite_clock_start()s, presses times
+ * FRAMES_PER_PRESS (sprite_clock.c) is stepped plus dropped plus what
+ * frames_due grew by. */
 struct sprite_clock_moves {
     bool show;        /* bring the picture of clock->frame to the canvas; never while dark */
     uint32_t presses; /* new key presses */
@@ -51,8 +53,9 @@ struct sprite_clock_moves {
  * is held on the keyboard, else 0. */
 uint8_t sprite_clock_side(const struct beacon_status *status, uint8_t sides, int64_t uptime_ms);
 
-/* From the first frame of an animation, which is due now, with an empty queue. */
-void sprite_clock_start(struct sprite_clock *clock, uint32_t tick_ms);
+/* From the first frame of an animation, which is due now, with an empty queue.
+ * Returns the frames that were still queued, which are dropped. */
+uint32_t sprite_clock_start(struct sprite_clock *clock, uint32_t tick_ms);
 
 /* Moves the clock on in the animation it was started for. */
 struct sprite_clock_moves sprite_clock_tick(struct sprite_clock *clock,

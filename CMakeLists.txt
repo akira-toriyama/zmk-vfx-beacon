@@ -21,27 +21,34 @@ target_sources_ifdef(CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD app PRIVATE src/bootl
 target_sources_ifdef(CONFIG_BEACON_SCREEN_DUMP app PRIVATE src/screen_dump.c)
 target_sources_ifdef(CONFIG_BEACON_STATUS_BROADCAST app PRIVATE src/status_broadcaster.c src/key_state.c)
 
+# What a sprite pack must leave of the LVGL pool, for the screen's widgets and
+# timers and the draw tasks, whose allocations nothing checks (on hardware the
+# pool peaked 4.9 KB above the sprite's block). The build holds an embedded GIF
+# to it below, and src/sprite.c every pack that it opens.
+if(CONFIG_BEACON_SPRITE)
+  set(sprite_reserve_bytes 8192)
+  target_compile_definitions(app PRIVATE BEACON_SPRITE_POOL_RESERVE=${sprite_reserve_bytes})
+endif()
+
 # The sprite GIF named by CONFIG_BEACON_SPRITE_GIF is converted at configure
 # time into a sprite pack (tools/sprite_pack.py, docs/sprite-pack.md) and
 # embedded from the build tree only (never next to the sources: the file is
-# personal and stays out of git). The converter prints the animation's size,
-# from which the LVGL pool check computes what the player keeps for the whole
-# run: a packed canvas and the decoded picture 0 (stride x height bytes each);
-# the reserve is for the screen's widgets and the draw tasks (on hardware the
-# pool peaked 4.9 KB above the sprite's block). The canvas size goes to the
-# sources as BEACON_SPRITE_GIF_W/_H, and prospector_screen.c asserts that it
-# fits the sprite box it lays out. The name goes into the pack too, as the
-# converter checks it (15 bytes of UTF-8 in one of the HP bar's two alphabets;
-# its message names no character of it, and says which of the two inputs is
-# wrong); no message here echoes the path or the name. A build without a GIF
-# (CI, the release) has no embedded pack: with CONFIG_BEACON_SPRITE_RECEIVE
-# the player then waits for a received one, whose size is checked at run time
-# (src/sprite.c).
+# personal and stays out of git). The converter prints the size of the pack's
+# canvas (the box that the GIF's pictures ink together, its transparent margin
+# cut off), from which the LVGL pool check computes what the player keeps for
+# the whole run: a packed canvas and the decoded picture 0 (stride x height
+# bytes each). The size goes to the sources as BEACON_SPRITE_CANVAS_W/_H, and
+# prospector_screen.c asserts that it fits the sprite box it lays out. The name
+# goes into the pack too, as the converter checks it (15 bytes of UTF-8 in one
+# of the HP bar's two alphabets; its message names no character of it, and says
+# which of the two inputs is wrong); no message here echoes the path or the
+# name. A build without a GIF (CI, the release) has no embedded pack: with
+# CONFIG_BEACON_SPRITE_RECEIVE the player then waits for a received one, which
+# it holds to the same box and reserve (src/sprite.c).
 if(CONFIG_BEACON_SPRITE_EMBEDDED)
   set(sprite_gif "${CONFIG_BEACON_SPRITE_GIF}")
   set(sprite_pack_py "${CMAKE_CURRENT_SOURCE_DIR}/tools/sprite_pack.py")
   set(sprite_bin "${CMAKE_CURRENT_BINARY_DIR}/beacon_sprite.spk")
-  set(sprite_reserve_bytes 8192)
 
   if(NOT IS_ABSOLUTE "${sprite_gif}")
     message(FATAL_ERROR "CONFIG_BEACON_SPRITE_GIF must be an absolute path")
@@ -67,7 +74,7 @@ if(CONFIG_BEACON_SPRITE_EMBEDDED)
   set(sprite_w ${CMAKE_MATCH_1})
   set(sprite_h ${CMAKE_MATCH_2})
   set(sprite_bpp ${CMAKE_MATCH_3})
-  target_compile_definitions(app PRIVATE BEACON_SPRITE_GIF_W=${sprite_w} BEACON_SPRITE_GIF_H=${sprite_h})
+  target_compile_definitions(app PRIVATE BEACON_SPRITE_CANVAS_W=${sprite_w} BEACON_SPRITE_CANVAS_H=${sprite_h})
 
   if(sprite_bpp EQUAL 4)
     math(EXPR sprite_stride "(${sprite_w} + 1) / 2")

@@ -19,7 +19,8 @@
  *   by one, and enough to drain the queue in DRAIN_RENDERS renders beyond
  *   that, so the sprite runs faster and skips frames as presses pile up. When
  *   the grace expires the frames still queued are dropped and the tempo
- *   resumes from the shown frame.
+ *   resumes from the shown frame. They are dropped too when an animation
+ *   starts.
  * - Screen off: the tempo stands still and resumes from the shown frame; a
  *   press queues its frames without stepping.
  */
@@ -85,31 +86,33 @@ static bool play(struct sprite_clock *clock, const struct sprite_pack_anim *anim
     return n > 0;
 }
 
-/* One visible frame: the next whose picture is not the canvas's, within one
- * pass (an animation of one picture stops there). */
-static void step_frame(struct sprite_clock *clock, const struct sprite_pack_anim *anim,
-                       uint16_t canvas) {
-    for (uint16_t i = 0; i < anim->frames; i++) {
-        uint16_t picture, delay;
+/* One visible frame: the next whose picture is not `from`, within one pass (an
+ * animation of one picture stops there). Returns its picture. */
+static uint16_t step_frame(struct sprite_clock *clock, const struct sprite_pack_anim *anim,
+                           uint16_t from) {
+    uint16_t picture = from, delay;
 
+    for (uint16_t i = 0; i < anim->frames && picture == from; i++) {
         advance(clock, anim);
         sprite_pack_frame(anim, clock->frame, &picture, &delay);
-        if (picture != canvas) {
-            break;
-        }
     }
+    return picture;
 }
 
-/* A step of the queue, in frames: 0 when it is empty. */
+/* A step of the queue, in frames: 0 when it is empty. The first moves on from
+ * the canvas's picture, each further one from the picture before it. It may
+ * end on the canvas's picture again: nothing is drawn then, and the next tick
+ * steps on. */
 static uint32_t step_queue(struct sprite_clock *clock, const struct sprite_pack_anim *anim,
                            uint16_t canvas) {
     uint32_t n = clock->frames_due > 0 ? 1 : 0;
+    uint16_t picture = canvas;
 
     if (clock->frames_due > FRAMES_PER_PRESS) {
         n = (clock->frames_due + DRAIN_RENDERS - 1) / DRAIN_RENDERS;
     }
     for (uint32_t i = 0; i < n; i++) {
-        step_frame(clock, anim, canvas);
+        picture = step_frame(clock, anim, picture);
     }
     clock->frames_due -= n;
     return n;
@@ -122,10 +125,13 @@ uint8_t sprite_clock_side(const struct beacon_status *status, uint8_t sides, int
                                                                                               : 0;
 }
 
-void sprite_clock_start(struct sprite_clock *clock, uint32_t tick_ms) {
+uint32_t sprite_clock_start(struct sprite_clock *clock, uint32_t tick_ms) {
+    const uint32_t dropped = clock->frames_due;
+
     clock->frame = 0;
     clock->frame_at = tick_ms * SUB_PER_MS;
     clock->frames_due = 0;
+    return dropped;
 }
 
 struct sprite_clock_moves sprite_clock_tick(struct sprite_clock *clock,
