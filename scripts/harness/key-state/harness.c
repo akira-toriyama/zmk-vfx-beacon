@@ -334,11 +334,12 @@ static void modifiers(void) {
     SHOWS({1000, 0, 1}, {1050, 0, 2}, {1100, LCTRL, 2}, {1600, 0, 2});
 
     begin("hold-tap: decided by its timer while another modifier's term runs");
+    press(950, 10);
     down(1000, LCTRL);
     down(1150, LALT);
     up(1700, LCTRL);
     up(1800, LALT);
-    SHOWS({1200, LCTRL, 0}, {1350, LCTRL | LALT, 0}, {1700, LALT, 0}, {1800, 0, 0});
+    SHOWS({950, 0, 1}, {1200, LCTRL, 1}, {1350, LCTRL | LALT, 1}, {1700, LALT, 1}, {1800, 0, 1});
 
     begin("two modifiers, each after its own term");
     down(1000, LCTRL);
