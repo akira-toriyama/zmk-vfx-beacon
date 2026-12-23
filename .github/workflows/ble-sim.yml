@@ -1,0 +1,98 @@
+name: BLE simulation
+
+# scripts/ble-sim on BabbleSim: the broadcaster in a split central on
+# unpatched ZMK main, received by the observer. The steps are those of ZMK's
+# own ble-test.yml, in the image it uses. The path filter keeps this job out of
+# the required checks: a required check that never starts blocks the merge.
+on:
+  # push only on main: a PR branch is checked once, through pull_request.
+  push:
+    branches: [main]
+    paths: &paths
+      - "src/status_*"
+      - "src/key_state.*"
+      - "Kconfig"
+      - "CMakeLists.txt"
+      - "zephyr/module.yml"
+      - "config/west.yml"
+      - "scripts/ble-sim/**"
+      - ".github/workflows/ble-sim.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+  # ZMK is followed at main, as in build.yml.
+  schedule:
+    - cron: "30 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: zmkfirmware/zmk-build-arm:4.1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Test-only, never pushes.
+          persist-credentials: false
+
+      # ZMK first and alone: its manifest names everything else the workspace
+      # holds, and so the cache.
+      - name: West init, and ZMK @ main
+        id: zmk
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          ws="$RUNNER_TEMP/ws"
+          mkdir -p "$ws"
+          cp -R config "$ws/config"
+          cd "$ws"
+          west init -l config
+          west config manifest.group-filter -- +babblesim
+          git clone --quiet --filter=tree:0 https://github.com/zmkfirmware/zmk zmk
+          echo "WS=$ws" >> "$GITHUB_ENV"
+          echo "manifest=$(sha256sum zmk/app/west.yml | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "This job simulates ZMK $(git -C zmk rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Without it the job takes longer than the slowest build of build.yml.
+      # west brings an older workspace up to date, and make rebuilds what
+      # changed of BabbleSim, whose build is in tools/.
+      - name: Cache Zephyr, the modules and BabbleSim
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ env.WS }}/zephyr
+            ${{ env.WS }}/modules
+            ${{ env.WS }}/optional
+            ${{ env.WS }}/tools
+          key: ble-sim-west-${{ steps.zmk.outputs.manifest }}
+          restore-keys: ble-sim-west-
+
+      # smart: no fetch for a commit that the cache already has.
+      - name: West update
+        run: |
+          set -euo pipefail
+          cd "$WS"
+          west update --fetch=smart --fetch-opt=--filter=tree:0
+          west zephyr-export
+
+      - name: Build BabbleSim
+        run: make -C "$WS/tools/bsim" -j "$(nproc)" everything
+
+      - name: Build the images and run the simulation
+        run: scripts/ble-sim/run.sh "$WS"
+
+      - name: Upload the devices' output
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ble-sim-output
+          # Not runner.temp, which is the host's path in a container job.
+          path: ${{ env.WS }}/zmk/app/build/tests/ble/beacon/*output.log
+          if-no-files-found: ignore

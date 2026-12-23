@@ -1,0 +1,3 @@
+./ble_test_central.exe -d=2
+./tests_ble_beacon_peripheral.exe -d=3
+./beacon_observer.exe -d=4
