@@ -8,16 +8,19 @@ keys with first: zmk-vfx-lantern's `tools/lantern_port.py palette` takes the
 line's words as slots 0.. The line does not name the GIF but is made from it:
 over the same public collection the tool gives anyone the same line, so it can
 point to the GIF. Keep it out of anything public. Standard library only,
-Python 3.9. Exit 0; 2 for bad usage (more than two GIFs among it), a file that
-is no GIF, or GIFs that show nothing.
+Python 3.9. Exit 0; 2 for bad usage (--count without a whole number from 1,
+another option, no GIF or more than two), a file that is no GIF, or GIFs that
+show nothing. No message repeats a word of the command line, which can name
+the GIF.
 
 The GIFs are one sprite's views (a sprite pack has at most the two,
 sprite_pack.py): its front and, when given, its back, which the Prospector
 Dongle shows only while a modifier is held. The colours are picked so:
 
 - A colour's weight in a view is the pixels that show it, summed over the
-  frames, each frame counted for its delay as the device plays it
-  (sprite_pack.play_delay): what the eye sees most.
+  frames, each frame counted for its delay as browsers play it
+  (sprite_pack.play_delay; the device's SPEED_PCT scales every frame alike):
+  what the eye sees most.
 - Transparent pixels count for nothing, and neither do dark ones, value (HSV)
   under DARK (a fifth). The key LEDs scale each slot so that its brightest
   channel is their level (zmk-vfx-lantern's rule), so a dark slot would light
@@ -151,13 +154,21 @@ def colours(datas, count=COUNT):
 
 def main(argv):
     count = COUNT
-    args = list(argv)
-    if len(args) >= 2 and args[0] == "--count":
-        if not re.fullmatch("[0-9]+", args[1]) or int(args[1]) < 1:
-            print("sprite_colours: --count takes a whole number from 1", file=sys.stderr)
+    args = []
+    words = iter(argv)
+    # Not argparse: its messages repeat the word they refuse.
+    for word in words:
+        if word == "--count":
+            value = next(words, "")
+            if not re.fullmatch("[0-9]+", value) or int(value) < 1:
+                print("sprite_colours: --count takes a whole number from 1", file=sys.stderr)
+                return 2
+            count = int(value)
+        elif word.startswith("-"):
+            print(__doc__, file=sys.stderr)
             return 2
-        count = int(args[1])
-        args = args[2:]
+        else:
+            args.append(word)
     if not args:
         print(__doc__, file=sys.stderr)
         return 2
