@@ -17,8 +17,8 @@
 
 /* The broadcaster advertises the payload this often and refreshes it right
  * after a key press; a refresh goes on air at the next advertising event, so a
- * press adds no payload. The observer's KEYS_DELTA_MAX and the sprite's
- * KEY_GRACE_MS are chosen against it. */
+ * press adds no payload. The observer's KEYS_GAP_MS and KEYS_DELTA_MAX and the
+ * sprite's KEY_GRACE_MS and MOD_STALE_MS are chosen against it. */
 #define BEACON_PAYLOAD_INTERVAL_MS 200
 
 /* [0..3]: company id 0xFFFF (no company's), then the magic "VB". Never
@@ -46,13 +46,13 @@
 /* [7]: keystrokes: key presses, any key, either half's on a split, counted
  * modulo 256. The observer takes the difference between consecutive payloads,
  * so a lost payload loses no press and a payload that replaced one not yet on
- * air carries both. */
+ * air carries both. After a longer gap it starts again from the next payload
+ * (status_observer.c, KEYS_GAP_MS). */
 #define BEACON_PAYLOAD_OFFSET_KEYSTROKES 7
 
 /* [8]: modifiers held, as the HID modifier byte (bit 0 LCTRL .. bit 7 RGUI):
- * only those confirmed as held, a modifier tapped on a mod-tap thumb never
- * shows (status_broadcaster.c, "Modifiers"). The sprite shows its back
- * animation while this is not 0 (sprite.c). */
+ * only those confirmed as held (key_state.c, "Modifiers"). The sprite shows its
+ * back animation while this is not 0 (sprite.c). */
 #define BEACON_PAYLOAD_OFFSET_MODIFIERS 8
 
 /* Not carried, for want of a reader or a source: the active layer and its

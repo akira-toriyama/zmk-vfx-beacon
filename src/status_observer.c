@@ -20,9 +20,13 @@
  * - No duplicate filter: every BT_LE_SCAN_* helper sets FILTER_DUPLICATE, and
  *   the controller then reports each address and PDU type once, so later
  *   payload changes would never arrive. The parameters are spelled out here.
- * - The scan callback runs on the cooperative BT RX work queue (1200-byte
- *   stack without BT_SETTINGS): parse, copy under the spinlock, return. No
+ * - The scan callback runs on the cooperative BT RX work queue, whose stack
+ *   (BT_RX_STACK_SIZE) is small: parse, copy under the spinlock, return. No
  *   logging and no LVGL there.
+ * - The scan starts and stops on the system work queue: a few synchronous HCI
+ *   commands a connection, as ZMK's own advertising sends them there. The
+ *   broadcaster has a queue of its own for one with every key press
+ *   (status_broadcaster.c).
  * - Version filter: a payload counts only with this build's version byte at
  *   this build's length, so across a layout change the screen shows "no data"
  *   rather than wrong numbers.
@@ -47,13 +51,24 @@
 
 LOG_MODULE_REGISTER(beacon_observer, LOG_LEVEL_INF);
 
+/* Zephyr runs one scan at a time (bt_le_scan_start()), and a split central scans
+ * for its halves: whichever of the two starts second gets -EALREADY and hears
+ * nothing. CONFIG_ZMK_SPLIT_BLE depends on CONFIG_ZMK_BLE. An assert, not a
+ * Kconfig dependency: that would only warn, and link ZMK's blank status screen. */
+BUILD_ASSERT(!IS_ENABLED(CONFIG_ZMK_BLE),
+             "CONFIG_BEACON_SCREEN needs CONFIG_ZMK_BLE=n: it is for a display, not a keyboard");
+
 #define SCAN_RETRY_MS 1000
 #define LOG_PERIOD_MS 60000
-/* A larger difference in one payload is the keyboard's counter starting over
- * (a reboot: the Imprint Dongle reflashed under a running observer read as
- * 182 presses, hardware 2026-09-29), not typing: payloads come every
- * BEACON_PAYLOAD_INTERVAL_MS and the occasional lost one leaves no room for
- * that many presses. Such a payload only sets the new reference. */
+/* Payloads further apart than this have a gap between them, not a lost one or
+ * two: the receiver's scan pause (ble_receiver.c), or a keyboard out of range or
+ * rebooting. The counter wraps at 256 and does not say when a gap's presses
+ * came, so the first payload after a gap only sets the new reference, as the
+ * very first one does. Five intervals, as sprite_clock.c's MOD_STALE_MS. */
+#define KEYS_GAP_MS (5 * BEACON_PAYLOAD_INTERVAL_MS)
+/* Between payloads no further apart, a larger difference is a counter starting
+ * over (a quick reboot, or a second keyboard in range), not typing: that many
+ * presses do not fit. Such a payload only sets the new reference too. */
 #define KEYS_DELTA_MAX 32
 
 static const uint8_t payload_prefix[] = {BEACON_PAYLOAD_PREFIX_INIT};
@@ -68,8 +83,8 @@ static const struct bt_le_scan_param scan_param = {
 static struct k_spinlock status_lock;
 static struct beacon_status status;
 /* Under status_lock: the counter byte of the last payload, and the counter
- * restarts dropped so far (a difference above KEYS_DELTA_MAX) with the last
- * one's difference, for the minute line. */
+ * restarts dropped so far (a difference above KEYS_DELTA_MAX without a gap)
+ * with the last one's difference, for the minute line. */
 static uint8_t last_keys;
 static uint32_t key_restarts;
 static uint8_t key_restart_jump;
@@ -146,9 +161,10 @@ static void scan_cb(const bt_addr_le_t *addr, int8_t rssi, uint8_t adv_type,
 
     k_spinlock_key_t key = k_spin_lock(&status_lock);
     const bool changed = !status.received || status.left != left || status.right != right;
-    /* The first payload only sets the reference: what came before it is
-     * unknown. Modulo 256, as the keyboard counts. */
-    const uint8_t delta = status.received ? (uint8_t)(keys - last_keys) : 0;
+    /* status.last_ms is still the payload's before this one. Modulo 256, as the
+     * keyboard counts. */
+    const bool counted = status.received && now_ms - status.last_ms <= KEYS_GAP_MS;
+    const uint8_t delta = counted ? (uint8_t)(keys - last_keys) : 0;
     if (delta > KEYS_DELTA_MAX) {
         key_restarts++;
         key_restart_jump = delta;
@@ -204,7 +220,7 @@ void beacon_observer_scan_pause(bool pause) {
 
 static int status_observer_init(void) {
     /* Synchronous: without BT_SETTINGS the stack is ready on return.
-     * -EALREADY: a consumer config brought another caller back; scan anyway. */
+     * -EALREADY: another module enabled Bluetooth first; scan anyway. */
     int err = bt_enable(NULL);
     if (err < 0 && err != -EALREADY) {
         LOG_ERR("bt_enable failed: %d", err);

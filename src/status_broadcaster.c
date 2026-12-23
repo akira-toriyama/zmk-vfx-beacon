@@ -3,21 +3,22 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Status broadcaster for the device that runs a keyboard's keymap: a keyboard
- * that is not a split, or a split's central, a dongle or a central half
- * (canon's Imprint Dongle is the one on hardware; build.yaml's corne_left and
- * reviung41 are the stock ones CI builds): the payload of status_payload.h on
- * a second advertising set next to ZMK's own connectable one. Legacy PDU,
- * non-connectable, non-scannable (ADV_NONCONN_IND) with the payload in its
- * AD, so the Prospector Dongle's observer receives it with a passive scan;
- * refreshed every BEACON_PAYLOAD_INTERVAL_MS. The AD is the manufacturer data
- * alone, with no Flags: a broadcaster is not discoverable, and the Flags type
- * is required only of a connectable advertisement (Core Specification
- * Supplement, Part A, 1.3).
+ * Status broadcaster for the device that runs a keyboard's keymap (a keyboard
+ * that is not a split, or a split's central: a dongle or a central half): the
+ * payload of status_payload.h on a second advertising set next to ZMK's own
+ * connectable one. Legacy PDU, non-connectable, non-scannable
+ * (ADV_NONCONN_IND) with the payload in its AD, so the Prospector Dongle's
+ * observer receives it with a passive scan. The controller sends its payload
+ * every BEACON_PAYLOAD_INTERVAL_MS; the tick looks as often, and at once after
+ * a key press, whether it changed, and hands the controller only a new one. The
+ * AD is the manufacturer data alone, with no Flags: a broadcaster is not
+ * discoverable, and the Flags type is required only of a connectable
+ * advertisement (Core Specification Supplement, Part A, 1.3).
  *
  * - CONFIG_BT_EXT_ADV: the host then shares one pool of
  *   CONFIG_BT_EXT_ADV_MAX_ADV_SET sets between ZMK's legacy bt_le_adv_start()
- *   and bt_le_ext_adv_create(); the consumer sets the pool to 2. The legacy
+ *   and bt_le_ext_adv_create(): one each, the default that Kconfig gives the
+ *   pool, and one more for each set that another module creates. The legacy
  *   API keeps working (the host translates it to the extended HCI commands)
  *   but for one call of ZMK's, the next point.
  * - ZMK's advertising after a connection: a connection ends ZMK's set, and
@@ -32,17 +33,27 @@
  *   stays.
  * - Creation time: the set is created from a settings commit handler at
  *   commit priority 1, which runs on the main thread inside ZMK's
- *   settings_load() (app/src/main.c) after every priority-0 commit: 'bt' has set BT_DEV_READY and the identity
- *   (before it, create returns -EAGAIN) and ZMK's 'ble' has made its first
- *   bt_le_adv_start(). The host's adv_new() is not thread safe (zephyr
- *   subsys/bluetooth/host/adv.c), so the create must not overlap that first
- *   start. The handler only kicks the work queue below. It is registered after
- *   bt_enable() (ZMK: APPLICATION 50), whose settings_init() drops earlier
- *   dynamic handlers. Without CONFIG_SETTINGS nothing commits, hence the
- *   Kconfig dependency.
- * - Own work queue: bt_le_ext_adv_set_data() is a synchronous HCI command,
- *   and the host flags blocking calls from the system work queue for removal
- *   (hci_core.c, the k_sys_work_q check in bt_hci_cmd_send_sync()).
+ *   settings_load() (app/src/main.c) after every priority-0 commit: 'bt' has
+ *   set BT_DEV_READY and the identity (before it, create returns -EAGAIN) and
+ *   ZMK's 'ble' has made its first bt_le_adv_start(). The handler only kicks
+ *   the work queue below. It is registered after bt_enable() (ZMK: APPLICATION
+ *   50), whose settings_init() drops earlier dynamic handlers. Without
+ *   CONFIG_SETTINGS nothing commits, and without CONFIG_ZMK_BLE nothing calls
+ *   bt_enable(), hence the Kconfig dependencies.
+ * - Creation under k_sched_lock(): the host's adv_new() (zephyr
+ *   subsys/bluetooth/host/adv.c) takes the first free set of the pool without a
+ *   lock, and ZMK's bt_le_adv_start() calls it again whenever its own set has
+ *   ended (after a disconnect, a change of profile, restart_zmk_adv()). With
+ *   the scheduler locked no thread runs between that test and the claim; while
+ *   the create waits for the controller the others run. The other way round,
+ *   this thread's priority is too low to interrupt ZMK's call.
+ * - Own work queue, at the lowest application priority: while somebody types,
+ *   the tick sends a synchronous HCI command (bt_le_ext_adv_set_data()) with
+ *   every key press. On the system work queue, where ZMK processes the key
+ *   events, the host would send it in place and wait there for the controller
+ *   (hci_core.c, bt_hci_cmd_send_sync()). A few such calls a connection may run
+ *   there: ZMK's own advertising (app/src/ble.c), the observer's scan
+ *   (status_observer.c) and the receiver's advertising (ble_receiver.c) do.
  * - Address: a per-set non-resolvable private address, generated at start
  *   and never rotated (no BT_PRIVACY). The observer does not look at it.
  * - On any failure the set is deleted and recreated 500 ms later, so a retry
@@ -71,18 +82,18 @@
  *   its halves' keys as for its own), and kicks the tick, so the new count is
  *   on air at the next advertising event, at most one interval (plus the
  *   controller's random delay of up to 10 ms) after the press instead of up
- *   to two. This
- *   listener is linked before ZMK's own (a module's sources precede
- *   app/ in zmk.map, checked 2026-09-29), so it sees a press before a hold-tap
- *   or a combo captures or consumes it; combo.c release_pressed_keys()
- *   re-raises the second and later captured presses from the first listener
- *   (ZMK_EVENT_RAISE), which key_state_press() does not count again
- *   (the timestamp is stamped once where the press arises, physical_layouts.c
- *   for the device's own keys and split/central.c for a half's, and copied
- *   on every re-raise). A press during the tick's own set_data queues one more run (a
- *   running work item may be resubmitted, zephyr kernel/work.c
- *   submit_to_queue_locked()). Until the set advertises the kick is skipped:
- *   creating the set must not overlap ZMK's first bt_le_adv_start() (above),
+ *   to two. This listener is linked before ZMK's own (a module's sources
+ *   precede app/ in zmk.map), so it sees a press before a hold-tap or a combo
+ *   captures or consumes it. combo.c release_pressed_keys() raises the second
+ *   and later captured presses again from the first listener
+ *   (ZMK_EVENT_RAISE), as many as the keymap's largest combo has keys, and
+ *   again when it had captured them again. key_state_press() tells them by
+ *   their timestamps: ZMK stamps a press once, as it raises it on the system
+ *   work queue (physical_layouts.c for the device's own keys, split/central.c
+ *   for a half's), and a press raised again keeps its stamp. A press during
+ *   the tick's own set_data queues one more run (a running work item may be
+ *   resubmitted, zephyr kernel/work.c submit_to_queue_locked()). Until the set
+ *   advertises the kick is skipped: the set is created from the commit (above),
  *   and a failed start retries at RETRY_MS, not at typing rate.
  * - Modifiers: the modifier keys of zmk_keycode_state_changed (a modifier
  *   key, a mod-tap's hold, a sticky key, and the explicit LS(LCTRL) kind;
@@ -94,6 +105,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
@@ -102,6 +114,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
@@ -111,6 +124,7 @@
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/events/position_state_changed.h>
 #include <zmk/keys.h>
+#include <zmk/matrix.h>
 
 #include "key_state.h"
 #include "status_payload.h"
@@ -118,7 +132,8 @@
 LOG_MODULE_REGISTER(beacon_broadcaster, LOG_LEVEL_INF);
 
 BUILD_ASSERT(CONFIG_BT_EXT_ADV_MAX_ADV_SET >= 2,
-             "CONFIG_BT_EXT_ADV_MAX_ADV_SET must be 2: ZMK's own advertising takes one set");
+             "CONFIG_BT_EXT_ADV_MAX_ADV_SET must be at least 2: ZMK's own advertising "
+             "takes one set and the broadcaster another");
 
 #define RETRY_MS 500
 #define LOG_PERIOD_MS 60000
@@ -138,12 +153,14 @@ static uint8_t payload[BEACON_PAYLOAD_LEN] = {BEACON_PAYLOAD_PREFIX_INIT, BEACON
 static const struct bt_data ad[] = {
     BT_DATA(BT_DATA_MANUFACTURER_DATA, payload, sizeof(payload)),
 };
+/* The payload that the controller has. */
+static uint8_t sent[BEACON_PAYLOAD_LEN];
 
 static const struct bt_le_adv_param adv_param =
     BT_LE_ADV_PARAM_INIT(BT_LE_ADV_OPT_NONE, BT_GAP_MS_TO_ADV_INTERVAL(BEACON_PAYLOAD_INTERVAL_MS),
                          BT_GAP_MS_TO_ADV_INTERVAL(BEACON_PAYLOAD_INTERVAL_MS), NULL);
 
-K_THREAD_STACK_DEFINE(bcast_stack, STACK_SIZE);
+static K_THREAD_STACK_DEFINE(bcast_stack, STACK_SIZE);
 static struct k_work_q bcast_q;
 
 static struct bt_le_ext_adv *adv;
@@ -156,9 +173,18 @@ static atomic_t keystrokes;
 /* Set once the set advertises: from then on a press may kick the tick. */
 static atomic_t advertising;
 
-/* Which presses count and which modifiers show. Every position and keycode
- * event and the confirm timer run on the system work queue, so no lock. */
-static struct key_state keys;
+static uint8_t newest_positions[KEY_STATE_POSITION_BYTES(ZMK_KEYMAP_LEN)];
+/* Which presses count and which modifiers show. The keycode events and the
+ * confirm timer are taken to run on the system work queue, so the modifiers
+ * have no lock. */
+static struct key_state keys = {
+    .newest_positions = newest_positions,
+    .position_count = ZMK_KEYMAP_LEN,
+};
+/* For key_state_press(): new presses come on the system work queue, but a combo
+ * can raise one again on Zephyr's input thread, if a hold-tap that an input
+ * processor pressed had held it back (read from ZMK's code). */
+static struct k_spinlock press_lock;
 /* keys.mods for the tick, which runs on bcast_q. */
 static atomic_t mods_confirmed;
 static atomic_t mods_latched;
@@ -187,12 +213,22 @@ static void fill_payload(void) {
     payload[BEACON_PAYLOAD_OFFSET_MODIFIERS] = modifiers_on_air();
 }
 
+static int send_payload(void) {
+    int err = bt_le_ext_adv_set_data(adv, ad, ARRAY_SIZE(ad), NULL, 0);
+    if (!err) {
+        memcpy(sent, payload, sizeof(sent));
+    }
+    return err;
+}
+
 static int start_set(void) {
     if (!bt_is_ready()) {
         return -EAGAIN;
     }
 
+    k_sched_lock();
     int err = bt_le_ext_adv_create(&adv_param, NULL, &adv);
+    k_sched_unlock();
     if (err) {
         LOG_ERR("create failed (%d)", err);
         adv = NULL;
@@ -201,7 +237,7 @@ static int start_set(void) {
     }
 
     fill_payload();
-    err = bt_le_ext_adv_set_data(adv, ad, ARRAY_SIZE(ad), NULL, 0);
+    err = send_payload();
     if (!err) {
         err = bt_le_ext_adv_start(adv, BT_LE_EXT_ADV_START_DEFAULT);
     }
@@ -235,8 +271,9 @@ static void tick(struct k_work *work) {
         }
     } else {
         fill_payload();
-        int err = bt_le_ext_adv_set_data(adv, ad, ARRAY_SIZE(ad), NULL, 0);
-        atomic_inc(err ? &updates_err : &updates_ok);
+        if (memcmp(payload, sent, sizeof(sent)) != 0) {
+            atomic_inc(send_payload() ? &updates_err : &updates_ok);
+        }
     }
 
     k_work_reschedule_for_queue(&bcast_q, &tick_work, K_MSEC(BEACON_PAYLOAD_INTERVAL_MS));
@@ -374,6 +411,13 @@ static int peripheral_byte(uint8_t source) {
 }
 #endif
 
+static bool press_counts(const struct zmk_position_state_changed *pos) {
+    k_spinlock_key_t key = k_spin_lock(&press_lock);
+    const bool counts = key_state_press(&keys, pos->position, pos->timestamp);
+    k_spin_unlock(&press_lock, key);
+    return counts;
+}
+
 static int event_listener(const zmk_event_t *eh) {
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
@@ -404,7 +448,7 @@ static int event_listener(const zmk_event_t *eh) {
 #endif
 
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
-    if (pos != NULL && pos->state && key_state_press(&keys, pos->position, pos->timestamp)) {
+    if (pos != NULL && pos->state && press_counts(pos)) {
         atomic_inc(&keystrokes);
         kick(K_NO_WAIT);
     }
