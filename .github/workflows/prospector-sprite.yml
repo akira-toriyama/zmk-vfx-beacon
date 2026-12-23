@@ -17,21 +17,21 @@ name: prospector-sprite
 # tools/name_dictionary.py's), writes a config of this module's own
 # config/west.yml, a prospector.conf and, when `extra_overlay` is given, a
 # prospector.overlay, and builds the prospector shield the way zmk-build.yml
-# does (ZMK main at the time of the run, zmk-build-arm:stable, the repository
-# as -DZMK_EXTRA_MODULES), the GIF's path and the name in an EXTRA_CONF_FILE
-# fragment, never -DCONFIG_* (west prints the cmake command line when the
-# configure step fails). The artifact `prospector-sprite` holds
-# prospector-sprite.uf2.
+# does (scripts/zmk-west.sh, ZMK main at the time of the run,
+# zmk-build-arm:stable), the GIF's path and the name in a Kconfig fragment,
+# never -DCONFIG_* (west prints the cmake command line when the configure step
+# fails). The artifact `prospector-sprite` holds prospector-sprite.uf2.
 #
 # The image receives no sprite over BLE and neither advertises nor connects
 # (CONFIG_BEACON_SPRITE_RECEIVE=n: the sprite room's pack is not read, so the
 # embedded one plays, and the pack may take about 150 KB of flash, against
 # about 80 KB with the receiver), and its screen stays lit without a keyboard
-# (CONFIG_BEACON_SCREEN_OFF_AFTER_S=0). `extra_conf` appends Kconfig lines to
-# that prospector.conf, and `extra_overlay` is the devicetree of a
-# prospector.overlay beside it, which ZMK applies over the shield's. A pack
-# too large for flash fails at the link (`region FLASH overflowed`), a GIF
-# that does not convert or fit in CMake (README, Limits).
+# (CONFIG_BEACON_SCREEN_OFF_AFTER_S=0).
+# `extra_conf` appends Kconfig lines to that prospector.conf, and one that does
+# not take fails the run, which names its symbol. `extra_overlay` is the
+# devicetree of a prospector.overlay beside it, which ZMK applies over the
+# shield's. A pack too large for flash fails at the link (`region FLASH
+# overflowed`), a GIF that does not convert or fit in CMake (README, Limits).
 #
 # Pinning: the template pins this workflow by full commit SHA, so a copy of
 # it moves only when its owner moves it. The GIF and the CSV are pinned by
@@ -78,7 +78,7 @@ on:
         type: string
         default: ""
       extra_conf:
-        description: "Kconfig lines appended to the image's prospector.conf"
+        description: "Kconfig lines appended to the image's prospector.conf; one that does not take fails the run"
         type: string
         default: ""
       extra_overlay:
@@ -165,23 +165,16 @@ jobs:
       - name: West init + update (ZMK @ main)
         run: |
           set -euo pipefail
-          git config --global --add safe.directory '*'
           cd "$RUNNER_TEMP/ws"
-          west init -l config
-          west update --fetch-opt=--filter=tree:0
-          west zephyr-export
+          "$GITHUB_WORKSPACE/scripts/zmk-west.sh" update --fetch-opt=--filter=tree:0
 
       - name: Build firmware
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/ws"
-          west build -p -s zmk/app -b xiao_ble/nrf52840/zmk -- \
-            -DSHIELD=prospector \
-            -DZMK_CONFIG="$RUNNER_TEMP/ws/config" \
-            -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE" \
-            -DEXTRA_CONF_FILE="$RUNNER_TEMP/sprite/sprite.conf"
-          cp build/zephyr/zmk.uf2 "$GITHUB_WORKSPACE/prospector-sprite.uf2"
-          grep -E '^(# )?CONFIG_BEACON_(SPRITE_RECEIVE|SPRITE_EMBEDDED|SCREEN_OFF_AFTER_S)[= ]' build/zephyr/.config || true
+          "$GITHUB_WORKSPACE/scripts/zmk-west.sh" build xiao_ble/nrf52840/zmk prospector -sprite "$RUNNER_TEMP/sprite/sprite.conf"
+          cp build/prospector-sprite/zephyr/zmk.uf2 "$GITHUB_WORKSPACE/prospector-sprite.uf2"
+          grep -E '^(# )?CONFIG_BEACON_(SPRITE_RECEIVE|SPRITE_EMBEDDED|SCREEN_OFF_AFTER_S)[= ]' build/prospector-sprite/zephyr/.config || true
 
       - name: Upload the image
         uses: actions/upload-artifact@v7
