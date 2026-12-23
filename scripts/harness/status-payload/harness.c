@@ -28,6 +28,11 @@
 #define CHANNEL 7
 static const uint8_t payload[] = {0xff, 0xff, 0x56, 0x42, 3, CHANNEL, 80, 65, 12, 0x02};
 
+/* The filter reads none of these, so a field that moves is noticed only here. */
+_Static_assert(BEACON_PAYLOAD_OFFSET_LEFT == 6 && BEACON_PAYLOAD_OFFSET_RIGHT == 7 &&
+                   BEACON_PAYLOAD_OFFSET_KEYSTROKES == 8 && BEACON_PAYLOAD_OFFSET_MODIFIERS == 9,
+               "a field of the payload moved: that is a new version");
+
 static int checks;
 static int failures;
 
