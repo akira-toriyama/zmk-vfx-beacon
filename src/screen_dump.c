@@ -96,7 +96,7 @@ LOG_MODULE_REGISTER(beacon_screen_dump, LOG_LEVEL_INF);
 BUILD_ASSERT(!IS_ENABLED(CONFIG_LV_Z_FLUSH_THREAD),
              "the screen dump reads a band after its flush returns: no flush thread");
 BUILD_ASSERT(IS_ENABLED(CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED),
-             "the screen dump holds ZMK's display work queue, and on the system work queue no key is "
+             "the screen dump holds the display work queue, and on the system work queue no key is "
              "scanned meanwhile: set CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y (screen_dump.c)");
 
 /* Who else can be on the port; the header says what each does to a dump.
