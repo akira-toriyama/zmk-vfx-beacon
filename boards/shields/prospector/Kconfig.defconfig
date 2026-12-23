@@ -16,6 +16,11 @@ if SHIELD_PROSPECTOR
 # the symbol would stay set with its own dependencies unmet (Zephyr's Kconfig
 # docs, "Multiple symbol definitions"). A choice stays a choice: configdefault
 # takes none, and a second entry, without a prompt, cannot turn a choice on.
+#
+# Kconfig says nothing when a default here does not take, so every build
+# without a fragment checks them against its .config (scripts/zmk-west.sh). The
+# check reads `default <value> [if <symbol>]` in an entry of one of the two
+# kinds and stops at any other form.
 
 choice ST7789V_PIXEL_FORMAT
     default ST7789V_RGB565

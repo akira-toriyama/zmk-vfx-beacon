@@ -47,7 +47,8 @@
 #                     that tools/sprite_fetch.py writes; not with either.
 #   --kconfig CONFIG_NAME=VALUE
 #                     one more Kconfig line, merged after the sprite and logging
-#                     lines. Repeatable; the images carry -kconfig.
+#                     lines. Repeatable; the images carry -kconfig. A line
+#                     that does not take stops the run.
 #                     CONFIG_BEACON_SPRITE_RECEIVE=n builds without the
 #                     receiver. CONFIG_BEACON_SPRITE_GIF and
 #                     CONFIG_BEACON_SPRITE_NAME go only through the options
@@ -61,7 +62,9 @@
 #                     anything else in $ZMK_WS stays.
 #
 # Images: firmware/<shield>[-sprite][-logging][-kconfig][-<tag>].uf2
-# (git-ignored), copied once every target of the run has built. No message
+# (git-ignored), copied once every target of the run has built and has every
+# setting its confs give it (scripts/zmk-west.sh, which runs the west commands
+# here and in CI, checks them). No message
 # prints an argument that could be the GIF's path or the sprite's name. The run
 # ends with one line per image (sha256, FLASH and RAM use) and the revisions it
 # built from.
@@ -70,9 +73,9 @@
 # 2 for bad usage (an unknown option or argument, a shield build.yaml does not
 # list, options that do not combine, a ZMK_WS that cannot be the workspace); 1
 # when a host tool is missing, Docker is not running, another run uses the
-# workspace, build.yaml yields no target or one without a plain board and
-# shield, or the GIF cannot be copied; a failed build or copy exits with that
-# command's status.
+# workspace, build.yaml yields no target or has an item without a plain board
+# and shield, the GIF cannot be copied, or a setting did not take; a failed
+# build or copy exits with that command's status.
 #
 # Keep the output of a sprite build and its build.log out of anything public.
 # The GIF's size, CMake's "Sprite:" line (canvas, bits a pixel, colours,
@@ -83,18 +86,18 @@
 # Workspace under $ZMK_WS, an absolute path outside this repository (default
 # ~/.cache/zmk-vfx-beacon), one for every checkout and one run at a time (.lock;
 # a parallel run takes a ZMK_WS of its own), kept between runs so that west
-# update runs once:
+# update runs once per config/west.yml:
 #   ws/       west topdir: ws/config (a copy of this repository's config/),
-#             .west/, zmk/, zephyr/, modules/, and build/<image name>/ with
-#             build.log, zephyr/.config, zephyr/zephyr.dts and zephyr/zmk.map
+#             .west/ (.west/beacon-updated: the config/west.yml of the last
+#             west update that ended well), zmk/, zephyr/, modules/, and
+#             build/<image name>/ with build.log, zephyr/.config,
+#             zephyr/zephyr.dts and zephyr/zmk.map
 #   module/   this repository's working tree without what its .gitignore files
 #             name, the Zephyr module root
 #   sprite/   this run's GIF as sprite.gif and its Kconfig fragment sprite.conf
 #   kconfig/  this run's logging.conf (--logging) and extra.conf (--kconfig)
 #   output/   the images of the last run, emptied at its start
-# The topdir stays outside the module root on purpose (config/west.yml). CI runs
-# the same west build (.github/workflows/zmk-build.yml); keep the arguments they
-# share identical.
+# The topdir stays outside the module root on purpose (config/west.yml).
 #
 # Environment: ZMK_WS (the workspace), ZMK_IMAGE (the build image).
 set -euo pipefail
@@ -308,18 +311,9 @@ for kv in ${KCONFIG[@]+"${KCONFIG[@]}"}; do
 done
 case "$TAG" in *[!A-Za-z0-9._-]*) die 2 "--tag takes letters, digits, '.', '_' and '-'" ;; esac
 
-# "board<TAB>shield" per build.yaml include: entry (board/shield in either
-# order, comment lines skipped). The same awk derives the CI matrix in
-# .github/workflows/zmk-build.yml; change both together.
-_build_pairs() {
-  awk '
-    /^[[:space:]]*#/ { next }
-    /^[[:space:]]*-[[:space:]]/ { if (b != "") print b "\t" s; b=""; s="" }
-    /^[[:space:]]*(-[[:space:]]*)?board:[[:space:]]/  { t=$0; sub(/.*board:[[:space:]]*/,  "", t); b=t }
-    /^[[:space:]]*(-[[:space:]]*)?shield:[[:space:]]/ { t=$0; sub(/.*shield:[[:space:]]*/, "", t); s=t }
-    END { if (b != "") print b "\t" s }
-  ' build.yaml
-}
+# "board<TAB>shield" per build.yaml item. Assigned here, not read from a process
+# substitution, which would hide that it failed.
+PAIRS="$(./scripts/zmk-west.sh pairs)" || exit 1
 
 PROSPECTOR_ONLY=0
 if [ -n "$SPRITE" ] || [ "$LOGGING" -eq 1 ]; then PROSPECTOR_ONLY=1; fi
@@ -329,7 +323,7 @@ if [ ${#SHIELDS[@]} -eq 0 ]; then
   while IFS= read -r line; do
     if [ "$PROSPECTOR_ONLY" -eq 1 ] && [ "${line##*	}" != prospector ]; then continue; fi
     TARGETS+=("$line")
-  done < <(_build_pairs)
+  done <<<"$PAIRS"
 else
   for arg in "${SHIELDS[@]}"; do
     if [[ "$arg" == *:* ]]; then
@@ -339,26 +333,13 @@ else
     board=""
     while IFS="$(printf '\t')" read -r b s; do
       if [ "$s" = "$arg" ]; then board="$b"; break; fi
-    done < <(_build_pairs)
+    done <<<"$PAIRS"
     # Not printed: a forgotten --sprite-name leaves the name here.
     [ -n "$board" ] || die 2 "a shield argument is not in build.yaml (not printed; pass <board>:<shield> to build it anyway)"
     TARGETS+=("$board	$arg")
   done
 fi
 [ ${#TARGETS[@]} -gt 0 ] || die 1 "no build targets (check build.yaml)"
-# The container empties build/<shield>$SUFFIX before each build, and without a
-# shield that is build/ itself, with every other build in it. It also splits the
-# targets at blanks, so an item with two shields, quotes or a comment after a
-# value names others than it says. The arguments passed their own check above.
-for row in "${TARGETS[@]}"; do
-  case "${row##*	}" in
-    "") die 1 "build.yaml: the item with board ${row%%	*} has no shield" ;;
-    *[!A-Za-z0-9_-]*) die 1 "build.yaml: the item with board ${row%%	*} needs one shield, unquoted and with nothing after it" ;;
-  esac
-  case "${row%%	*}" in
-    *[!A-Za-z0-9_/@.-]*) die 1 "build.yaml: the item with shield ${row##*	} needs one board, unquoted and with nothing after it" ;;
-  esac
-done
 if [ "$PROSPECTOR_ONLY" -eq 1 ]; then
   for row in "${TARGETS[@]}"; do
     [ "${row##*	}" = prospector ] || die 2 "a sprite and --logging build the prospector shield only, and this run has another target"
@@ -385,8 +366,6 @@ if [ ${#KCONFIG[@]} -gt 0 ]; then
   FRAGMENTS+=(/workspace/kconfig/extra.conf)
 fi
 if [ -n "$TAG" ]; then SUFFIX="$SUFFIX-$TAG"; fi
-FRAGMENT_LIST=""
-if [ ${#FRAGMENTS[@]} -gt 0 ]; then FRAGMENT_LIST="$(IFS=';' && echo "${FRAGMENTS[*]}")"; fi
 
 for tool in docker rsync shasum; do
   command -v "$tool" >/dev/null 2>&1 || die 1 "$tool is not installed (this script runs it on the host)"
@@ -433,7 +412,7 @@ if [ ${#KCONFIG[@]} -gt 0 ]; then
 fi
 
 NEED_UPDATE=0
-if [ ! -d "$TOP/.west" ] || [ ! -d "$TOP/zmk/app" ] || [ "$FORCE_UPDATE" -eq 1 ]; then
+if [ "$FORCE_UPDATE" -eq 1 ] || ! cmp -s "$TOP/config/west.yml" "$TOP/.west/beacon-updated"; then
   NEED_UPDATE=1
 fi
 
@@ -466,33 +445,20 @@ docker run --rm \
   -e NEED_UPDATE="$NEED_UPDATE" \
   -e TARGETS="$TARGET_LIST" \
   -e SUFFIX="$SUFFIX" \
-  -e FRAGMENTS="$FRAGMENT_LIST" \
+  -e FRAGMENTS="${FRAGMENTS[*]-}" \
   "$IMAGE" bash -c '
 set -euo pipefail
-git config --global --add safe.directory "*"
-if [ "$NEED_UPDATE" -eq 1 ]; then
-  echo "=== west init/update ==="
-  [ -d .west ] || west init -l config
-  west update
-fi
-west zephyr-export
+ZMK_WEST=/workspace/module/scripts/zmk-west.sh
+if [ "$NEED_UPDATE" -eq 1 ]; then "$ZMK_WEST" update; fi
 rm -rf /workspace/output
 mkdir -p /workspace/output
+# TARGETS and FRAGMENTS split at blanks, which no value of theirs holds.
 # FRAGMENTS, not EXTRA_CONF_FILE, by name: Zephyr also reads that one from the
 # environment (zephyr_get()).
-EXTRA=()
-if [ -n "$FRAGMENTS" ]; then EXTRA+=("-DEXTRA_CONF_FILE=$FRAGMENTS"); fi
 for t in $TARGETS; do
-  BOARD="${t%%:*}"; SH="${t##*:}"; DIR="build/$SH$SUFFIX"
-  echo "=== BUILD $BOARD / $SH$SUFFIX ==="
-  # Emptied first: the pristine step (-p) of an existing build would delete
-  # build.log under tee. An empty directory is no build to clean.
-  rm -rf "$DIR"
-  mkdir -p "$DIR"
-  west build -p -s zmk/app -d "$DIR" -b "$BOARD" -- \
-    -DSHIELD="$SH" -DZMK_CONFIG=/workspace/ws/config -DZMK_EXTRA_MODULES=/workspace/module \
-    "${EXTRA[@]}" 2>&1 | tee "$DIR/build.log"
-  cp "$DIR/zephyr/zmk.uf2" "/workspace/output/$SH$SUFFIX.uf2"
+  BOARD="${t%%:*}"; SH="${t##*:}"
+  "$ZMK_WEST" build "$BOARD" "$SH" "$SUFFIX" $FRAGMENTS
+  cp "build/$SH$SUFFIX/zephyr/zmk.uf2" "/workspace/output/$SH$SUFFIX.uf2"
 done
 '
 
