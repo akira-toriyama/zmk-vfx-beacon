@@ -92,7 +92,7 @@
 
 #include "screen_dump.h"
 
-LOG_MODULE_REGISTER(beacon_screen_dump, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_screen_dump, CONFIG_BEACON_LOG_LEVEL);
 
 BUILD_ASSERT(!IS_ENABLED(CONFIG_LV_Z_FLUSH_THREAD),
              "the screen dump reads a band after its flush returns: no flush thread");

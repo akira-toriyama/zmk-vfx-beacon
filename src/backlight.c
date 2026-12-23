@@ -25,7 +25,7 @@
 
 #include "backlight.h"
 
-LOG_MODULE_REGISTER(beacon_backlight, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_backlight, CONFIG_BEACON_LOG_LEVEL);
 
 static const struct device *const backlight = DEVICE_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(pwm_leds));
 

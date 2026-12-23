@@ -140,7 +140,7 @@
 #include "key_state.h"
 #include "status_payload.h"
 
-LOG_MODULE_REGISTER(beacon_broadcaster, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_broadcaster, CONFIG_BEACON_LOG_LEVEL);
 
 BUILD_ASSERT(CONFIG_BT_EXT_ADV_MAX_ADV_SET >= 2,
              "CONFIG_BT_EXT_ADV_MAX_ADV_SET must be at least 2: ZMK's own advertising "
@@ -351,7 +351,7 @@ static int status_broadcaster_init(void) {
     k_work_queue_start(&bcast_q, bcast_stack, K_THREAD_STACK_SIZEOF(bcast_stack),
                        K_LOWEST_APPLICATION_THREAD_PRIO, NULL);
     k_thread_name_set(&bcast_q.thread, "beacon_bcast");
-    if (IS_ENABLED(CONFIG_LOG)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF)) {
         k_work_schedule(&stats_work, K_MSEC(LOG_PERIOD_MS));
     }
     return settings_register_with_cprio(&commit_handler, 1);

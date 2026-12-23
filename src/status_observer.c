@@ -47,7 +47,7 @@
 #include "status_observer.h"
 #include "status_payload.h"
 
-LOG_MODULE_REGISTER(beacon_observer, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_observer, CONFIG_BEACON_LOG_LEVEL);
 
 /* Zephyr runs one scan at a time (bt_le_scan_start()), and a split central scans
  * for its halves: whichever of the two starts second gets -EALREADY and hears
@@ -176,7 +176,7 @@ static void scan_cb(const bt_addr_le_t *addr, int8_t rssi, uint8_t adv_type,
     status.last_ms = now_ms;
     k_spin_unlock(&status_lock, key);
 
-    if (IS_ENABLED(CONFIG_LOG)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF)) {
         atomic_inc(&payload_count);
         if (changed) {
             k_work_submit(&log_change_work);
@@ -224,7 +224,7 @@ static int status_observer_init(void) {
     }
 
     k_work_schedule(&start_scan_work, K_NO_WAIT);
-    if (IS_ENABLED(CONFIG_LOG)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF)) {
         k_work_schedule(&stats_work, K_MSEC(LOG_PERIOD_MS));
     }
     return 0;

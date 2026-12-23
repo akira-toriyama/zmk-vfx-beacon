@@ -119,7 +119,7 @@
 #include "sprite_room.h"
 #include "status_observer.h"
 
-LOG_MODULE_REGISTER(beacon_receiver, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_receiver, CONFIG_BEACON_LOG_LEVEL);
 
 BUILD_ASSERT(IS_ENABLED(CONFIG_BT_GAP_AUTO_UPDATE_CONN_PARAMS) &&
                  IS_ENABLED(CONFIG_BT_GAP_PERIPHERAL_PREF_PARAMS),

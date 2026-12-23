@@ -52,7 +52,7 @@
 #include "screen_off.h"
 #include "status_observer.h"
 
-LOG_MODULE_REGISTER(beacon_screen_off, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_screen_off, CONFIG_BEACON_LOG_LEVEL);
 
 BUILD_ASSERT(!IS_ENABLED(CONFIG_LV_Z_FLUSH_THREAD),
              "screen off sends the blanking command between flushes: no flush thread");

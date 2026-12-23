@@ -77,7 +77,7 @@ int beacon_sprite_room_write(size_t at, const uint8_t *data, size_t len) {
 }
 
 #if IS_ENABLED(CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START)
-LOG_MODULE_REGISTER(beacon_sprite_room, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_sprite_room, CONFIG_BEACON_LOG_LEVEL);
 
 /* The first page goes first, and with it the pack's header: after an error the
  * old pack plays only when nothing was erased. */
