@@ -5,8 +5,9 @@ name: prospector-sprite
 # GitHub account (README "A sprite image from GitHub Actions"; the template
 # repository akira-toriyama/prospector-sprite-template calls it from
 # workflow_dispatch). The picture exists in the caller's run and artifact
-# only: this repository never calls it (CI and the release build without a
-# sprite), and a run here would put a picture into a public run.
+# only: this repository never calls it, as a run here would put a picture into
+# a public run. The release builds without a sprite, and build.yml's sprite job
+# builds this image with a made-up GIF.
 #
 # What it does: checks THIS repository out at the commit the caller pinned
 # (job.workflow_repository / job.workflow_sha: the caller's tree is never
@@ -26,7 +27,7 @@ name: prospector-sprite
 # (CONFIG_BEACON_SPRITE_RECEIVE=n: the sprite room's pack is not read, so the
 # embedded one plays, and the pack may take about 150 KB of flash, against
 # about 80 KB with the receiver), and its screen stays lit without a keyboard
-# (CONFIG_BEACON_SCREEN_OFF_AFTER_S=0).
+# (CONFIG_BEACON_SCREEN_OFF_AFTER_S=0): .github/prospector-sprite.conf.
 # `extra_conf` appends Kconfig lines to that prospector.conf, and one that does
 # not take fails the run, which names its symbol. `extra_overlay` is the
 # devicetree of a prospector.overlay beside it, which ZMK applies over the
@@ -152,8 +153,7 @@ jobs:
           mkdir -p "$ws/config"
           cp config/west.yml "$ws/config/west.yml"
           {
-            echo 'CONFIG_BEACON_SPRITE_RECEIVE=n'
-            echo 'CONFIG_BEACON_SCREEN_OFF_AFTER_S=0'
+            cat .github/prospector-sprite.conf
             if [ -n "$EXTRA_CONF" ]; then printf '%s\n' "$EXTRA_CONF"; fi
           } > "$ws/config/prospector.conf"
           cat "$ws/config/prospector.conf"
