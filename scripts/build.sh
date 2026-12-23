@@ -2,7 +2,8 @@
 #
 # Build this repository's firmware in Docker (zmkfirmware/zmk-build-arm:stable,
 # the image ZMK's own CI uses) and copy the images to ./firmware/. The script
-# itself runs on the host, which needs bash, rsync and shasum besides Docker.
+# itself runs on the host, which needs bash, rsync, shasum and flock (on macOS its
+# own lockf) besides Docker.
 #
 #   ./scripts/build.sh                    # every target in build.yaml
 #   ./scripts/build.sh prospector         # one shield; its board comes from build.yaml
@@ -13,7 +14,7 @@
 #   ./scripts/build.sh prospector --kconfig CONFIG_LV_USE_SYSMON=y \
 #     --kconfig CONFIG_LV_USE_PERF_MONITOR=y --tag perf
 #   ./scripts/build.sh --update           # west update first
-#   ./scripts/build.sh --clean            # delete the workspace and exit
+#   ./scripts/build.sh --clean            # delete what it made in the workspace and exit
 #
 # --logging, --sprite and --sprite-conf build the prospector shield only:
 # without a target the run takes build.yaml's prospector, and a run that names
@@ -56,8 +57,8 @@
 #                     a sprite.
 #   --tag <name>      appended to the build directory and the image name.
 #   --update          west update before building: moves zmk@main and its modules.
-#   --clean           delete the workspace and exit: its five directories below,
-#                     then $ZMK_WS itself unless it holds something else.
+#   --clean           delete the workspace's five directories (below) and exit;
+#                     anything else in $ZMK_WS stays.
 #
 # Images: firmware/<shield>[-sprite][-logging][-kconfig][-<tag>].uf2
 # (git-ignored), copied once every target of the run has built. No message
@@ -68,9 +69,9 @@
 # Exit 0 once every image is built and copied (--clean: the workspace deleted);
 # 2 for bad usage (an unknown option or argument, a shield build.yaml does not
 # list, options that do not combine, a ZMK_WS that cannot be the workspace); 1
-# when a host tool is missing, Docker is not running, build.yaml yields no target
-# or the GIF cannot be copied; a failed build or copy exits with that command's
-# status.
+# when a host tool is missing, Docker is not running, another run uses the
+# workspace, build.yaml yields no target or the GIF cannot be copied; a failed
+# build or copy exits with that command's status.
 #
 # Keep the output of a sprite build and its build.log out of anything public.
 # The GIF's size, CMake's "Sprite:" line (canvas, bits a pixel, colours,
@@ -79,7 +80,9 @@
 # katakana name fit.
 #
 # Workspace under $ZMK_WS, an absolute path outside this repository (default
-# ~/.cache/zmk-vfx-beacon), kept between runs so that west update runs once:
+# ~/.cache/zmk-vfx-beacon), one for every checkout and one run at a time (.lock;
+# a parallel run takes a ZMK_WS of its own), kept between runs so that west
+# update runs once:
 #   ws/       west topdir: ws/config (a copy of this repository's config/),
 #             .west/, zmk/, zephyr/, modules/, and build/<image name>/ with
 #             build.log, zephyr/.config, zephyr/zephyr.dts and zephyr/zmk.map
@@ -88,9 +91,6 @@
 #   sprite/   this run's GIF as sprite.gif and its Kconfig fragment sprite.conf
 #   kconfig/  this run's logging.conf (--logging) and extra.conf (--kconfig)
 #   output/   the images of the last run, emptied at its start
-# One run at a time per workspace: a run rewrites all five while its container
-# reads them, so a parallel run (another work tree's, another session's) needs a
-# ZMK_WS of its own.
 # The topdir stays outside the module root on purpose (config/west.yml). CI runs
 # the same west build (.github/workflows/zmk-build.yml); keep the arguments they
 # share identical.
@@ -110,6 +110,7 @@ MOD="$WS/module"
 # The workspace's directories in the order --clean deletes them: ws/, the slow
 # one, while module/ is still there, so that check_ws knows an interrupted one.
 WS_DIRS=(sprite kconfig output ws module)
+CLEAN=0
 FORCE_UPDATE=0
 LOGGING=0
 SPRITE=""
@@ -173,21 +174,40 @@ check_ws() {
   fi
 }
 
+# One run at a time on the workspace, whichever checkout it is started from: a
+# second run would put its own tree into the first one's images. The lock is on
+# the descriptor, so it is held while this script or its docker client is alive.
+lock_workspace() {
+  local rc=0
+  if ! mkdir -p "$WS" 2>/dev/null || ! exec 9>>"$WS/.lock"; then die 1 "cannot write $WS"; fi
+  if command -v lockf >/dev/null; then
+    lockf -s -t 0 9 || rc=$?
+    if [ "$rc" -eq 75 ]; then die 1 "another build.sh uses $WS"; fi
+  else
+    flock -n 9 || rc=$?
+    if [ "$rc" -eq 1 ]; then die 1 "another build.sh uses $WS"; fi
+  fi
+  [ "$rc" -eq 0 ] || die 1 "cannot lock $WS/.lock"
+}
+
+clean_workspace() {
+  local d
+  if ! ws_in_use; then
+    echo "no workspace at $WS"
+    return
+  fi
+  lock_workspace
+  echo "removing ${WS_DIRS[*]} in the workspace $WS"
+  for d in "${WS_DIRS[@]}"; do rm -rf "${WS:?}/$d"; done
+  # .lock stays: a run that has opened a deleted one locks it beside the next
+  # run, which makes and locks its own.
+}
+
 while [ $# -gt 0 ]; do
   arg="$1"
   shift
   case "$arg" in
-    --clean)
-      check_ws
-      if ! ws_in_use; then
-        echo "no workspace at $WS"
-        exit 0
-      fi
-      echo "removing the workspace $WS"
-      for d in "${WS_DIRS[@]}"; do rm -rf "${WS:?}/$d"; done
-      rmdir "$WS" 2>/dev/null || echo "kept $WS itself"
-      exit 0
-      ;;
+    --clean) CLEAN=1 ;;
     --update) FORCE_UPDATE=1 ;;
     --logging) LOGGING=1 ;;
     --sprite | --sprite-name | --sprite-conf | --kconfig | --tag)
@@ -220,6 +240,10 @@ while [ $# -gt 0 ]; do
 done
 
 check_ws
+if [ "$CLEAN" -eq 1 ]; then
+  clean_workspace
+  exit 0
+fi
 
 # The value of a quoted CONFIG_ line of the fragment, Kconfig's rule: the last.
 _sprite_conf_value() {
@@ -357,6 +381,8 @@ if ! docker info >/dev/null 2>&1; then
   die 1 "the Docker daemon is not running (on macOS: open -a Docker)"
 fi
 
+lock_workspace
+
 # Taken with the snapshot below, not after the build: a commit or an edit
 # during a long build must not name a tree the image was not built from.
 beacon_rev="$(git -C "$REPO" describe --always --dirty 2>/dev/null || true)"
@@ -416,7 +442,10 @@ if [ ${#KCONFIG[@]} -gt 0 ]; then echo "kconfig     : ${KCONFIG[*]}"; fi
 echo "targets     :"
 for row in "${TARGETS[@]}"; do echo "  ${row%%	*} / ${row##*	} -> firmware/${row##*	}$SUFFIX.uf2"; done
 
+# --init and the process group: without them bash, as process 1, ignores Ctrl-C,
+# and a third one ends the docker client (and the lock) but not the container.
 docker run --rm \
+  --init -e TINI_KILL_PROCESS_GROUP=1 \
   -v "$WS:/workspace" \
   -w /workspace/ws \
   -e ZEPHYR_BASE=/workspace/ws/zephyr \
