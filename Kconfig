@@ -287,22 +287,22 @@ config BEACON_SPRITE_ROOM_RESET_ON_START
     help
       Erase the whole sprite room at every boot, before the screen starts, so
       that no pack received earlier plays; a firmware flash alone leaves the
-      room as it was. It is to the room what ZMK's
-      ZMK_SETTINGS_RESET_ON_START is to the settings: for an image that is
-      flashed, boots once and gives way to the usual one again.
-      scripts/build.sh --reset builds it, prospector_RESET.uf2. Its uses:
-      - before the device goes to somebody else: the room keeps the last
-        sprite and its name;
-      - to see the embedded sprite again (BEACON_SPRITE_GIF): a pack in the
-        room plays in its place at every boot;
-      - when the device does not start with the pack in the room.
+      room as it was. Use it as ZMK's ZMK_SETTINGS_RESET_ON_START, which does
+      this to the settings: flash an image with the option, let the device
+      boot once, then flash the usual image again. scripts/build.sh --reset
+      builds that image, prospector_RESET.uf2. It is for these cases:
+      - the device goes to somebody else: the room keeps the last sprite and
+        its name;
+      - the embedded sprite (BEACON_SPRITE_GIF) shall play again: a pack in
+        the room plays in its place at every boot;
+      - the device does not start with the pack in the room.
 
       The erase takes about eight seconds for the prospector shield's 384 KiB
-      (worked out from the time a page takes, not measured), and until it ends
-      the screen stays dark and the USB port away. Then the screen comes up
-      with the embedded sprite, or none. An image left on the device receives
-      and plays a pack as usual, loses it at the next boot, and wears the
-      room's flash by one erase a boot.
+      (computed from the time of one page, not measured). Until it ends the
+      screen is dark and the device has no USB port; then the screen shows
+      the embedded sprite, or none. A device that keeps the image receives
+      and plays packs as usual, loses the last one at the next boot, and
+      wears the room's flash by one erase at every boot.
 
 config BEACON_SPRITE
     bool
