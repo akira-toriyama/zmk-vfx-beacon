@@ -75,9 +75,6 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#if IS_ENABLED(CONFIG_BEACON_SPRITE_RECEIVE)
-#include "ble_receiver.h"
-#endif
 #include "hp_bar.h"
 #if IS_ENABLED(CONFIG_BEACON_SCREEN_OFF)
 #include "screen_off.h"
@@ -85,6 +82,9 @@
 #include "sprite.h"
 #include "sprite_clock.h"
 #include "sprite_pack.h"
+#if IS_ENABLED(CONFIG_BEACON_SPRITE_RECEIVE)
+#include "sprite_room.h"
+#endif
 #include "status_observer.h"
 
 LOG_MODULE_REGISTER(beacon_sprite, LOG_LEVEL_INF);
@@ -621,7 +621,7 @@ void beacon_sprite_create(lv_obj_t *screen, const lv_area_t *box) {
         lv_display_add_event_cb(disp, count_render, LV_EVENT_RENDER_READY, NULL);
     }
 #if IS_ENABLED(CONFIG_BEACON_SPRITE_RECEIVE)
-    data = beacon_receiver_stored_pack(&avail);
+    data = beacon_sprite_room_pack(&avail);
     LOG_INF("sprite room: %s", data != NULL ? "a whole pack" : "no pack");
 #endif
     show(data, avail);
