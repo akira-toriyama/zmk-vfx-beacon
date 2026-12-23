@@ -184,8 +184,8 @@ struct report {
     /* The connection's interval (1.25 ms) and supervision timeout (10 ms). */
     uint16_t interval;
     uint16_t timeout;
-    /* BEGIN's erase and the flash writes together, and the first flash
-     * error (a Zephyr errno, negative). */
+    /* BEGIN's erase and the flash writes together, and the flash error that
+     * ended the transfer (a Zephyr errno, negative), or 0. */
     uint32_t erase_ms;
     uint32_t store_ms;
     int32_t flash_err;
@@ -210,24 +210,23 @@ const uint8_t *beacon_receiver_stored_pack(size_t *avail) {
     return sprite_pack_valid(room(), ROOM_SIZE, &total) ? room() : NULL;
 }
 
-static void note_flash(int err) {
-    if (err != 0 && xfer.flash_err == 0) {
-        xfer.flash_err = err;
-    }
-}
-
-static void flush_page(void) {
+/* Stops at the first error: a write that timed out has already held the BT RX
+ * queue for the driver's half minute. */
+static int flush_page(void) {
     const size_t len = ROUND_UP(page_fill, sizeof(uint32_t));
     const uint32_t start = k_uptime_get_32();
+    int err = 0;
 
-    memset((uint8_t *)page_buf + page_fill, 0xff, len - page_fill);
-    for (size_t off = 0; off < len; off += FLASH_WRITE_SIZE) {
-        note_flash(flash_write(flash, ROOM_OFFSET + stored + off, (const uint8_t *)page_buf + off,
-                               MIN(FLASH_WRITE_SIZE, len - off)));
+    memset(page_buf + page_fill, 0xff, len - page_fill);
+    for (size_t off = 0; off < len && err == 0; off += FLASH_WRITE_SIZE) {
+        err = flash_write(flash, ROOM_OFFSET + stored + off, page_buf + off,
+                          MIN(FLASH_WRITE_SIZE, len - off));
     }
+    xfer.flash_err = err;
     xfer.store_ms += k_uptime_get_32() - start;
     stored += page_fill;
     page_fill = 0;
+    return err;
 }
 
 /* The display work queue's part: freeze before the erase, show after END,
@@ -362,8 +361,8 @@ static void fill_report(struct bt_conn *conn) {
     /* During a transfer the room's pack is being erased under the frozen
      * sprite: its name is gone, the picture is still on the screen. After a
      * failed one it stays gone until the fallback has run, which display_busy
-     * tells: disconnected() does not wait for it, and end()'s wait may have
-     * run out. */
+     * tells: disconnected() does not wait for it, and the wait of end() or
+     * refuse_flash() may have run out. */
     if (pack != NULL && (pack != room() || (xfer.state != STATE_RECEIVING &&
                                               !atomic_get(&display_busy)))) {
         name = sprite_pack_name(pack, &len);
@@ -392,6 +391,14 @@ static void end_transfer(uint8_t result) {
     xfer.result = result;
 }
 
+/* The answer to a BEGIN or COMMIT whose flash work failed. */
+static ssize_t refuse_flash(void) {
+    LOG_ERR("flash error %d after %u bytes, the transfer ends", xfer.flash_err, xfer.received);
+    end_transfer(RESULT_FLASH_ERROR);
+    on_display(&fall_back_work);
+    return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+}
+
 static ssize_t begin(const uint8_t *in, uint16_t len) {
     if (len != 5) {
         return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
@@ -410,17 +417,16 @@ static ssize_t begin(const uint8_t *in, uint16_t len) {
     xfer.received = 0;
     xfer.erase_ms = 0;
     xfer.store_ms = 0;
-    xfer.flash_err = 0;
     page_fill = 0;
     stored = 0;
     const uint32_t start = k_uptime_get_32();
-    note_flash(flash_erase(flash, ROOM_OFFSET, ROUND_UP(expected, PAGE_SIZE)));
+    xfer.flash_err = flash_erase(flash, ROOM_OFFSET, ROUND_UP(expected, PAGE_SIZE));
     xfer.erase_ms = k_uptime_get_32() - start;
     /* ROUND_UP computes in unsigned long: the cast keeps %u honest. */
     LOG_INF("begin: %u bytes expected, %u pages erased in %u ms (%d)", expected,
             (unsigned int)(ROUND_UP(expected, PAGE_SIZE) / PAGE_SIZE), xfer.erase_ms,
             xfer.flash_err);
-    return len;
+    return xfer.flash_err == 0 ? len : refuse_flash();
 }
 
 static ssize_t end(uint16_t len) {
@@ -429,8 +435,7 @@ static ssize_t end(uint16_t len) {
     if (xfer.state != STATE_RECEIVING) {
         return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
     }
-    flush_page();
-    if (xfer.flash_err != 0) {
+    if (flush_page() != 0) {
         end_transfer(RESULT_FLASH_ERROR);
     } else if (xfer.received != xfer.expected) {
         end_transfer(RESULT_SHORT);
@@ -452,9 +457,13 @@ static ssize_t write_control(struct bt_conn *conn, const struct bt_gatt_attr *at
                              const void *buf, uint16_t len, uint16_t offset, uint8_t flags) {
     ARG_UNUSED(conn);
     ARG_UNUSED(attr);
-    ARG_UNUSED(flags);
     const uint8_t *in = buf;
 
+    /* A sender holds its data back until the flash work's response (header),
+     * and a write without response has none. The host drops this error. */
+    if (flags & BT_GATT_WRITE_FLAG_CMD) {
+        return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
+    }
     if (offset != 0) {
         return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
     }
@@ -470,8 +479,7 @@ static ssize_t write_control(struct bt_conn *conn, const struct bt_gatt_attr *at
         if (xfer.state != STATE_RECEIVING || page_fill % sizeof(uint32_t) != 0) {
             return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
         }
-        flush_page();
-        return len;
+        return flush_page() == 0 ? len : refuse_flash();
     case OP_END:
         return end(len);
     default:
