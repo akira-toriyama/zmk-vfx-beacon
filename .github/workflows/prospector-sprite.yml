@@ -1,20 +1,22 @@
 name: prospector-sprite
 
-# Reusable: a Prospector Dongle image with one sprite embedded, built in the
-# caller's run from a number, for anyone with the device and a GitHub account
-# (README "A sprite image from GitHub Actions"; the template repository
-# akira-toriyama/prospector-sprite-template calls it from workflow_dispatch).
-# The picture exists in the caller's run and artifact only: this repository
-# never calls it (CI and the release build without a sprite), and a run here
-# would put a picture into a public run.
+# Reusable: a Prospector Dongle image with one sprite's front view embedded,
+# built in the caller's run from a number, for anyone with the device and a
+# GitHub account (README "A sprite image from GitHub Actions"; the template
+# repository akira-toriyama/prospector-sprite-template calls it from
+# workflow_dispatch). The picture exists in the caller's run and artifact
+# only: this repository never calls it (CI and the release build without a
+# sprite), and a run here would put a picture into a public run.
 #
 # What it does: checks THIS repository out at the commit the caller pinned
 # (job.workflow_repository / job.workflow_sha: the caller's tree is never
 # read, so the caller needs no config of its own), fetches the GIF and the
 # names CSV from their repositories at fixed commits (tools/sprite_fetch.py:
-# the inputs, their defaults, the fold of the name and the exits are its
-# docstring), writes a config of this module's own config/west.yml and a
-# prospector.conf, and builds the prospector shield the way zmk-build.yml
+# what each input it takes does and the exits are its docstring, the default
+# repositories, commits and paths its DEFAULTS; the fold of the name is
+# tools/name_dictionary.py's), writes a config of this module's own
+# config/west.yml, a prospector.conf and, when `extra_overlay` is given, a
+# prospector.overlay, and builds the prospector shield the way zmk-build.yml
 # does (ZMK main at the time of the run, zmk-build-arm:stable, the repository
 # as -DZMK_EXTRA_MODULES), the GIF's path and the name in an EXTRA_CONF_FILE
 # fragment, never -DCONFIG_* (west prints the cmake command line when the
@@ -26,13 +28,15 @@ name: prospector-sprite
 # embedded one plays, and the pack may take about 150 KB of flash, against
 # about 80 KB with the receiver), and its screen stays lit without a keyboard
 # (CONFIG_BEACON_SCREEN_OFF_AFTER_S=0). `extra_conf` appends Kconfig lines to
-# that prospector.conf. A pack too large for flash fails at the link
-# (`region FLASH overflowed`), a GIF that does not convert or fit in CMake
-# (README, Limits).
+# that prospector.conf, and `extra_overlay` is the devicetree of a
+# prospector.overlay beside it, which ZMK applies over the shield's. A pack
+# too large for flash fails at the link (`region FLASH overflowed`), a GIF
+# that does not convert or fit in CMake (README, Limits).
 #
 # Pinning: the template pins this workflow by full commit SHA, so a copy of
 # it moves only when its owner moves it. The GIF and the CSV are pinned by
-# the inputs' refs; ZMK and the build image are not (README says so).
+# the inputs' commits (full SHAs: sprite_fetch.py refuses anything else); ZMK
+# and the build image are not (README says so).
 
 on:
   workflow_call:
@@ -46,7 +50,7 @@ on:
         type: string
         default: en
       name:
-        description: "The name itself, in place of the CSV's: 15 bytes of UTF-8 at most, all printable ASCII or all katakana"
+        description: "The name itself, in place of the CSV's: 15 bytes of UTF-8 at most, all printable ASCII or all katakana, without a double quote, a backslash or ??; any other fails the run (empty = the CSV's)"
         type: string
         default: ""
       sprites_repo:
@@ -54,7 +58,7 @@ on:
         type: string
         default: ""
       sprites_ref:
-        description: "A commit of sprites_repo (empty = the default's pinned commit; required with another repository)"
+        description: "A full commit SHA of sprites_repo (empty = the default's pinned commit; required with another repository)"
         type: string
         default: ""
       sprites_dir:
@@ -66,7 +70,7 @@ on:
         type: string
         default: ""
       names_ref:
-        description: "A commit of names_repo (empty = the default's pinned commit; required with another repository)"
+        description: "A full commit SHA of names_repo (empty = the default's pinned commit; required with another repository)"
         type: string
         default: ""
       names_path:
@@ -75,6 +79,10 @@ on:
         default: ""
       extra_conf:
         description: "Kconfig lines appended to the image's prospector.conf"
+        type: string
+        default: ""
+      extra_overlay:
+        description: "Devicetree written as the image's prospector.overlay, which ZMK applies over the shield's (one line is enough: &st7789v { mipi-max-frequency = <20000000>; };)"
         type: string
         default: ""
     secrets:
@@ -88,9 +96,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # The whole run, a ZMK build from a cold west workspace included, took
-    # about four minutes (the first live run, canon t-hkc6); bound it anyway
-    # (house rule).
+    # A run takes about four minutes, ZMK and its modules fetched afresh each
+    # time; the hour leaves room for a slow run and stops a hung one.
     timeout-minutes: 60
     # The toolchain image ZMK's own reusable workflow builds in; its Python
     # runs tools/sprite_fetch.py and the pack converter (standard library).
@@ -128,14 +135,17 @@ jobs:
           SPRITES_TOKEN: ${{ secrets.sprites_token }}
         run: |
           set -euo pipefail
-          python3 tools/sprite_fetch.py --number "$SPRITE_NUMBER" --lang "$SPRITE_LANG" --name "$SPRITE_NAME" \
-            --sprites-repo "$SPRITES_REPO" --sprites-ref "$SPRITES_REF" --sprites-dir "$SPRITES_DIR" \
-            --names-repo "$NAMES_REPO" --names-ref "$NAMES_REF" --names-path "$NAMES_PATH" \
-            --out "$RUNNER_TEMP/sprite"
+          # With "=": argparse takes a separate value that starts with "-",
+          # which a name may, for another option.
+          python3 tools/sprite_fetch.py --number="$SPRITE_NUMBER" --lang="$SPRITE_LANG" --name="$SPRITE_NAME" \
+            --sprites-repo="$SPRITES_REPO" --sprites-ref="$SPRITES_REF" --sprites-dir="$SPRITES_DIR" \
+            --names-repo="$NAMES_REPO" --names-ref="$NAMES_REF" --names-path="$NAMES_PATH" \
+            --out="$RUNNER_TEMP/sprite"
 
-      - name: Write the config (this module's west.yml, a prospector.conf without the receiver)
+      - name: Write the config (this module's west.yml, a prospector.conf without the receiver, the caller's overlay)
         env:
           EXTRA_CONF: ${{ inputs.extra_conf }}
+          EXTRA_OVERLAY: ${{ inputs.extra_overlay }}
         run: |
           set -euo pipefail
           ws="$RUNNER_TEMP/ws"
@@ -147,6 +157,10 @@ jobs:
             if [ -n "$EXTRA_CONF" ]; then printf '%s\n' "$EXTRA_CONF"; fi
           } > "$ws/config/prospector.conf"
           cat "$ws/config/prospector.conf"
+          if [ -n "$EXTRA_OVERLAY" ]; then
+            printf '%s\n' "$EXTRA_OVERLAY" > "$ws/config/prospector.overlay"
+            cat "$ws/config/prospector.overlay"
+          fi
 
       - name: West init + update (ZMK @ main)
         run: |
@@ -167,7 +181,7 @@ jobs:
             -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE" \
             -DEXTRA_CONF_FILE="$RUNNER_TEMP/sprite/sprite.conf"
           cp build/zephyr/zmk.uf2 "$GITHUB_WORKSPACE/prospector-sprite.uf2"
-          grep -E '^CONFIG_BEACON_(SPRITE_RECEIVE|SPRITE_EMBEDDED|SCREEN_OFF_AFTER_S)' build/zephyr/.config || true
+          grep -E '^(# )?CONFIG_BEACON_(SPRITE_RECEIVE|SPRITE_EMBEDDED|SCREEN_OFF_AFTER_S)[= ]' build/zephyr/.config || true
 
       - name: Upload the image
         uses: actions/upload-artifact@v7
