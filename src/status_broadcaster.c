@@ -3,17 +3,17 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Status broadcaster for the device that runs a keyboard's keymap: a keyboard
- * that is not a split, or a split's central, a dongle or a central half
- * (canon's Imprint Dongle is the one on hardware; build.yaml's corne_left and
- * reviung41 are the stock ones CI builds): the payload of status_payload.h on
- * a second advertising set next to ZMK's own connectable one. Legacy PDU,
- * non-connectable, non-scannable (ADV_NONCONN_IND) with the payload in its
- * AD, so the Prospector Dongle's observer receives it with a passive scan;
- * refreshed every BEACON_PAYLOAD_INTERVAL_MS. The AD is the manufacturer data
- * alone, with no Flags: a broadcaster is not discoverable, and the Flags type
- * is required only of a connectable advertisement (Core Specification
- * Supplement, Part A, 1.3).
+ * Status broadcaster for the device that runs a keyboard's keymap (a keyboard
+ * that is not a split, or a split's central: a dongle or a central half): the
+ * payload of status_payload.h on a second advertising set next to ZMK's own
+ * connectable one. Legacy PDU, non-connectable, non-scannable
+ * (ADV_NONCONN_IND) with the payload in its AD, so the Prospector Dongle's
+ * observer receives it with a passive scan. The controller sends its payload
+ * every BEACON_PAYLOAD_INTERVAL_MS; the tick looks as often, and at once after
+ * a key press, whether it changed, and hands the controller only a new one. The
+ * AD is the manufacturer data alone, with no Flags: a broadcaster is not
+ * discoverable, and the Flags type is required only of a connectable
+ * advertisement (Core Specification Supplement, Part A, 1.3).
  *
  * - CONFIG_BT_EXT_ADV: the host then shares one pool of
  *   CONFIG_BT_EXT_ADV_MAX_ADV_SET sets between ZMK's legacy bt_le_adv_start()
@@ -94,6 +94,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
@@ -140,6 +141,8 @@ static uint8_t payload[BEACON_PAYLOAD_LEN] = {BEACON_PAYLOAD_PREFIX_INIT, BEACON
 static const struct bt_data ad[] = {
     BT_DATA(BT_DATA_MANUFACTURER_DATA, payload, sizeof(payload)),
 };
+/* The payload that the controller has. */
+static uint8_t sent[BEACON_PAYLOAD_LEN];
 
 static const struct bt_le_adv_param adv_param =
     BT_LE_ADV_PARAM_INIT(BT_LE_ADV_OPT_NONE, BT_GAP_MS_TO_ADV_INTERVAL(BEACON_PAYLOAD_INTERVAL_MS),
@@ -198,6 +201,14 @@ static void fill_payload(void) {
     payload[BEACON_PAYLOAD_OFFSET_MODIFIERS] = modifiers_on_air();
 }
 
+static int send_payload(void) {
+    int err = bt_le_ext_adv_set_data(adv, ad, ARRAY_SIZE(ad), NULL, 0);
+    if (!err) {
+        memcpy(sent, payload, sizeof(sent));
+    }
+    return err;
+}
+
 static int start_set(void) {
     if (!bt_is_ready()) {
         return -EAGAIN;
@@ -212,7 +223,7 @@ static int start_set(void) {
     }
 
     fill_payload();
-    err = bt_le_ext_adv_set_data(adv, ad, ARRAY_SIZE(ad), NULL, 0);
+    err = send_payload();
     if (!err) {
         err = bt_le_ext_adv_start(adv, BT_LE_EXT_ADV_START_DEFAULT);
     }
@@ -246,8 +257,9 @@ static void tick(struct k_work *work) {
         }
     } else {
         fill_payload();
-        int err = bt_le_ext_adv_set_data(adv, ad, ARRAY_SIZE(ad), NULL, 0);
-        atomic_inc(err ? &updates_err : &updates_ok);
+        if (memcmp(payload, sent, sizeof(sent)) != 0) {
+            atomic_inc(send_payload() ? &updates_err : &updates_ok);
+        }
     }
 
     k_work_reschedule_for_queue(&bcast_q, &tick_work, K_MSEC(BEACON_PAYLOAD_INTERVAL_MS));
