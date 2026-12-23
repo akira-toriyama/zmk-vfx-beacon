@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Build this repository's firmware in Docker (zmkfirmware/zmk-build-arm:stable,
-# the image ZMK's own CI uses) and copy the images to ./firmware/.
+# the image ZMK's own CI uses) and copy the images to ./firmware/. The script
+# itself runs on the host, which needs bash, rsync and shasum besides Docker.
 #
 #   ./scripts/build.sh                    # every target in build.yaml
 #   ./scripts/build.sh prospector         # one shield; its board comes from build.yaml
@@ -27,10 +28,11 @@
 #                     at INFO level (CONFIG_ZMK_LOGGING_MINIMAL=y; this module's
 #                     own lines are INFO either way). For ZMK's DEBUG add
 #                     --kconfig CONFIG_ZMK_LOGGING_MINIMAL=n.
-#   --sprite <gif>    embed a GIF sprite (CONFIG_BEACON_SPRITE_GIF); the prospector
-#                     shield only. Sprite GIFs are personal files: copied into
-#                     the workspace only, never into a repository, CI or a
-#                     release, and never printed by path.
+#   --sprite <gif>    embed a GIF sprite, the front view only
+#                     (CONFIG_BEACON_SPRITE_GIF); the prospector shield only.
+#                     Sprite GIFs are personal files: copied into the workspace
+#                     only, never into a repository, CI or a release, and never
+#                     printed by path.
 #   --sprite-name <text>
 #                     the sprite's name above the HP bar (CONFIG_BEACON_SPRITE_NAME,
 #                     needs --sprite): 15 bytes of UTF-8 at most, printable ASCII
@@ -41,10 +43,13 @@
 #   --kconfig CONFIG_NAME=VALUE
 #                     one more Kconfig line, merged after the sprite and logging
 #                     lines. Repeatable; the images carry -kconfig.
-#                     CONFIG_BEACON_SPRITE_* go only through --sprite and
-#                     --sprite-name, and nothing that turns the status screen
-#                     off (ZMK's display lines, CONFIG_BEACON_SCREEN, CONFIG_BT)
-#                     combines with --sprite.
+#                     CONFIG_BEACON_SPRITE_RECEIVE=n builds without the
+#                     receiver. CONFIG_BEACON_SPRITE_GIF and
+#                     CONFIG_BEACON_SPRITE_NAME go only through the options
+#                     above, and no line that turns the status screen off
+#                     (CONFIG_ZMK_DISPLAY=n, CONFIG_BEACON_SCREEN=n, CONFIG_BT=n,
+#                     CONFIG_ZMK_DISPLAY_STATUS_SCREEN_BUILT_IN=y) combines with
+#                     a sprite.
 #   --tag <name>      appended to the build directory and the image name.
 #   --update          west update before building: moves zmk@main and its modules.
 #   --clean           delete the workspace and exit: its five directories below,
@@ -56,7 +61,14 @@
 # ends with one line per image (sha256, FLASH and RAM use) and the revisions it
 # built from.
 #
-# Keep the output of a --sprite run and its build.log out of anything public.
+# Exit 0 once every image is built and copied (--clean: the workspace deleted);
+# 2 for bad usage (an unknown option or argument, a shield build.yaml does not
+# list, options that do not combine, a ZMK_WS that cannot be the workspace); 1
+# when a host tool is missing, Docker is not running, build.yaml yields no target
+# or the GIF cannot be copied; a failed build or copy exits with that command's
+# status.
+#
+# Keep the output of a sprite build and its build.log out of anything public.
 # The GIF's size, CMake's "Sprite:" line (canvas, bits a pixel, colours,
 # pictures, frames, bytes) and the image's FLASH use can name a GIF of a public
 # collection to someone who has it, and the name's alphabet says whether its
@@ -102,11 +114,10 @@ TAG=""
 KCONFIG=()
 SHIELDS=()
 
-# Under CONFIG_ZMK_USB_LOGGING ZMK defaults to a 1 KiB CDC ring and ZMK at DEBUG
-# (zmk app/Kconfig). With 1 KiB a capture started after boot ended after about
-# 1 KB of the boot log; with 4 KiB a port opened 70 s after boot returned all of
-# it (hardware 2026-09-29). The ring is allocated twice (RX and TX, Zephyr
-# cdc_acm.c): 6 KiB more RAM.
+# Under CONFIG_ZMK_USB_LOGGING ZMK defaults to a 1 KiB CDC ring, which keeps
+# about 1 KB of the boot log until a host opens the port, and ZMK at DEBUG
+# (zmk app/Kconfig); 4 KiB keeps all of it. The ring is allocated twice (RX and
+# TX, Zephyr cdc_acm.c): 6 KiB more RAM.
 LOGGING_CONF=(
   CONFIG_ZMK_USB_LOGGING=y
   CONFIG_USB_CDC_ACM_RINGBUF_SIZE=4096
@@ -221,21 +232,30 @@ if printf '%s' "$SPRITE_NAME" | LC_ALL=C grep -Eq '[[:cntrl:]]|["\\]|\?\?'; then
 fi
 SPRITE_NAME_BYTES="$(printf '%s' "$SPRITE_NAME" | LC_ALL=C wc -c | tr -d ' ')"
 if [ "$SPRITE_NAME_BYTES" -gt 15 ]; then die 2 "--sprite-name: 15 bytes of UTF-8 at most"; fi
-# The messages name the symbol at most, never a value.
+# An argument without the form can be the GIF's path or the sprite's name: no
+# message prints it, and one names a symbol only after the form's check.
 for kv in ${KCONFIG[@]+"${KCONFIG[@]}"}; do
   case "$kv" in
     *$'\n'*) die 2 "--kconfig takes one line" ;;
-    CONFIG_BEACON_SPRITE_*) die 2 "--kconfig: CONFIG_BEACON_SPRITE_* go only through --sprite and --sprite-name" ;;
-    CONFIG_ZMK_DISPLAY=* | CONFIG_ZMK_DISPLAY_* | CONFIG_BEACON_SCREEN=* | CONFIG_BT=*)
-      # The sprite needs the status screen (BEACON_SCREEN), which needs ZMK's
-      # custom status screen and Bluetooth: a line that turns one off drops
-      # the sprite with a mere Kconfig warning.
-      if [ -n "$SPRITE" ]; then die 2 "--kconfig: ${kv%%=*} does not combine with --sprite"; fi
-      ;;
     CONFIG_?*=?*) ;;
-    *) die 2 "--kconfig takes CONFIG_NAME=VALUE, not ${kv%%=*}..." ;;
+    *) die 2 "--kconfig takes CONFIG_NAME=VALUE (not printed; a GIF goes after --sprite, a name after --sprite-name)" ;;
   esac
-  case "${kv%%=*}" in *[!A-Za-z0-9_]*) die 2 "--kconfig: not a Kconfig symbol: ${kv%%=*}" ;; esac
+  sym="${kv%%=*}"
+  case "$sym" in *[!A-Za-z0-9_]*) die 2 "--kconfig: the part before '=' is no Kconfig symbol (not printed)" ;; esac
+  case "$kv" in
+    # The run prints each --kconfig line, and must never print these two values.
+    CONFIG_BEACON_SPRITE_GIF=* | CONFIG_BEACON_SPRITE_NAME=*)
+      die 2 "--kconfig: $sym goes only through --sprite or --sprite-name"
+      ;;
+    # The sprite needs the status screen (BEACON_SCREEN), which needs ZMK's
+    # display, its custom status screen and Bluetooth. Each line here turns one
+    # off (of a bool's value Kconfig reads the first character), and the sprite
+    # would drop out with a mere Kconfig warning. ..._STATUS_SCREEN_CUSTOM=n does
+    # not: the shield conf's =y stays the choice's selection.
+    CONFIG_ZMK_DISPLAY=n* | CONFIG_ZMK_DISPLAY_STATUS_SCREEN_BUILT_IN=y* | CONFIG_BEACON_SCREEN=n* | CONFIG_BT=n*)
+      if [ -n "$SPRITE" ]; then die 2 "--kconfig: $sym with this value turns the status screen off, and the sprite with it"; fi
+      ;;
+  esac
 done
 case "$TAG" in *[!A-Za-z0-9._-]*) die 2 "--tag takes letters, digits, '.', '_' and '-'" ;; esac
 
@@ -272,7 +292,7 @@ else
       if [ "$s" = "$arg" ]; then board="$b"; break; fi
     done < <(_build_pairs)
     # Not printed: a forgotten --sprite-name leaves the name here.
-    [ -n "$board" ] || die 1 "a shield argument is not in build.yaml (not printed; pass <board>:<shield> to build it anyway)"
+    [ -n "$board" ] || die 2 "a shield argument is not in build.yaml (not printed; pass <board>:<shield> to build it anyway)"
     TARGETS+=("$board	$arg")
   done
 fi
@@ -306,8 +326,11 @@ if [ -n "$TAG" ]; then SUFFIX="$SUFFIX-$TAG"; fi
 FRAGMENT_LIST=""
 if [ ${#FRAGMENTS[@]} -gt 0 ]; then FRAGMENT_LIST="$(IFS=';' && echo "${FRAGMENTS[*]}")"; fi
 
+for tool in docker rsync shasum; do
+  command -v "$tool" >/dev/null 2>&1 || die 1 "$tool is not installed (this script runs it on the host)"
+done
 if ! docker info >/dev/null 2>&1; then
-  die 1 "the Docker daemon is not running (open -a Docker)"
+  die 1 "the Docker daemon is not running (on macOS: open -a Docker)"
 fi
 
 # Taken with the snapshot below, not after the build: a commit or an edit
