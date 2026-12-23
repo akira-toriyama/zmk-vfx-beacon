@@ -341,6 +341,63 @@ static void modifiers(void) {
     up(1800, LALT);
     SHOWS({950, 0, 1}, {1200, LCTRL, 1}, {1350, LCTRL | LALT, 1}, {1700, LALT, 1}, {1800, 0, 1});
 
+    begin("lazy sticky key: tapped, its modifier comes after the next letter's keycode");
+    press(1000, 10);
+    press(1300, 11);
+    down(1300, LETTER);
+    down(1300, LSHIFT);
+    up(1400, LETTER);
+    up(1400, LSHIFT);
+    SHOWS({1000, 0, 1}, {1300, LSHIFT, 2}, {1750, 0, 2});
+
+    begin("lazy sticky key: with quick-release, its modifier is also released before the letter is");
+    press(1000, 10);
+    press(1300, 11);
+    down(1300, LETTER);
+    down(1300, LSHIFT);
+    up(1300, LSHIFT);
+    up(1400, LETTER);
+    SHOWS({1000, 0, 1}, {1300, LSHIFT, 2}, {1750, 0, 2});
+
+    begin("lazy sticky key: two of them before one letter");
+    press(1000, 10);
+    press(1100, 11);
+    press(1300, 12);
+    down(1300, LETTER);
+    down(1300, LSHIFT);
+    down(1300, LCTRL);
+    up(1400, LETTER);
+    up(1400, LSHIFT);
+    up(1400, LCTRL);
+    SHOWS({1000, 0, 1}, {1100, 0, 2}, {1300, LSHIFT | LCTRL, 3}, {1750, 0, 3});
+
+    begin("roll: a modifier's key pressed 1 ms after a letter's, tapped");
+    press(1000, 10);
+    down(1000, LETTER);
+    press(1001, 11);
+    down(1001, LSHIFT);
+    up(1100, LETTER);
+    up(1150, LSHIFT);
+    SHOWS({1000, 0, 1}, {1001, 0, 2});
+
+    begin("roll: a modifier's key pressed 1 ms after a letter's, held");
+    press(1000, 10);
+    down(1000, LETTER);
+    press(1001, 11);
+    down(1001, LSHIFT);
+    up(1100, LETTER);
+    up(2000, LSHIFT);
+    SHOWS({1000, 0, 1}, {1001, 0, 2}, {1201, LSHIFT, 2}, {2000, 0, 2});
+
+    begin("roll: both presses in one millisecond, as a split's link delivers them");
+    press(1000, 10);
+    down(1000, LETTER);
+    press(1000, 11);
+    down(1000, LSHIFT);
+    up(1100, LETTER);
+    up(1150, LSHIFT);
+    SHOWS({1000, 0, 2});
+
     begin("two modifiers, each after its own term");
     down(1000, LCTRL);
     down(1150, LALT);
