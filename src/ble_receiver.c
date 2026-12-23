@@ -24,7 +24,8 @@
  *                             transaction timeout) and responds after the
  *                             erase. Rejected during a transfer, for 0 or
  *                             more than the room, and when the display work
- *                             queue did not freeze the sprite in time.
+ *                             queue did not freeze the sprite (not started
+ *                             yet, or not in time): the sprite plays on.
  *     0x02 COMMIT             writes the bytes received since the last
  *                             COMMIT, a page at most and a multiple of 4 (the
  *                             flash write block; else rejected), to flash.
@@ -33,7 +34,10 @@
  *                             pack BEGIN announced (length, header, CRC-32)
  *                             and the player opens it, shows it. The response
  *                             comes after that, and the report says how it
- *                             went.
+ *                             went. A show the display work queue did not
+ *                             start in time is RESULT_REJECTED and does not
+ *                             happen later: the pack stays whole in the room
+ *                             and plays at the next boot.
  *   control, read: struct report, the device's state and the last transfer's
  *   result (a long read: it exceeds the default ATT MTU, which CoreBluetooth
  *   handles in one readValue).
@@ -62,18 +66,27 @@
  *   (prospector_screen.c).
  * - BEGIN freezes the sprite on the display work queue before the erase, so
  *   no decode reads erased flash, and the last picture stays on the screen
- *   through the transfer; END shows the new pack on that queue and waits for
- *   it, as does the fallback after a failure. Each wait is bounded
- *   (DISPLAY_WAIT_MS: a stalled display queue, say a screen dump the host
- *   stopped reading, must not hold the BT RX queue), and while an item is
- *   still outstanding the next one is refused: BEGIN never erases under a
- *   sprite that may still be decoding. A disconnect during a transfer falls
- *   back to the embedded pack, or no sprite.
+ *   through the transfer; END shows the new pack on that queue, or falls back
+ *   after a failure, and waits for it. Each wait is bounded (DISPLAY_WAIT_MS:
+ *   a stalled display queue, say a screen dump the host stopped reading, must
+ *   not hold the BT RX queue). A freeze or a show that has not started by then
+ *   is taken back: run late, the freeze does nothing and the show falls back,
+ *   so the screen agrees with the answer BEGIN or END gave. One that has
+ *   started is waited for to its end, which nothing on that queue holds up.
+ *   While an item is outstanding the next one is refused: BEGIN never erases
+ *   under a sprite that may still be decoding.
+ * - A disconnect during a transfer queues the fallback to the embedded pack,
+ *   or no sprite, and does not wait for it: disconnected() runs on the system
+ *   work queue, which the scan's restart and the advertising need, and which
+ *   is the display's queue too under CONFIG_ZMK_DISPLAY_WORK_QUEUE_SYSTEM.
  * - Advertising restarts from recycled(), not disconnected(): the connection
  *   object is still held there and bt_le_adv_start() fails with -ENOMEM.
- * - The GATT and connection callbacks run on the BT RX work queue one at a
- *   time, so the transfer state needs no lock; recycled() runs on the system
- *   work queue and touches none of it.
+ * - The transfer state needs no lock. The GATT callbacks, connected() and
+ *   le_param_updated() run on the BT RX work queue one at a time;
+ *   disconnected() runs on the system work queue, but only after the
+ *   connection's last GATT callback has returned (the host queues it from the
+ *   BT RX queue) and before the next connection (recycled(), which restarts
+ *   the advertising, comes after it). recycled() touches none of the state.
  */
 
 #include <string.h>
@@ -138,7 +151,11 @@ enum {
     RESULT_SHORT = 2,
     /* The bytes are no pack of that length, or their CRC-32 fails. */
     RESULT_NOT_A_PACK = 3,
-    /* The player did not open it: larger than the box, or no pool memory. */
+    /* Not shown; the embedded pack plays in its place, or nothing. The pack
+     * does not open (tables that break the layout in tools/sprite_pack.py's
+     * docstring, a canvas larger than the box, no pool memory for it, a first
+     * picture that does not inflate), or the display work queue did not start
+     * the show within DISPLAY_WAIT_MS. */
     RESULT_REJECTED = 4,
     RESULT_FLASH_ERROR = 5,
     /* The central left during the transfer. */
@@ -206,31 +223,50 @@ static void flush_page(void) {
 }
 
 /* The display work queue's part: freeze before the erase, show after END,
- * fall back after a failure; the control callbacks wait for each. One item
- * at a time: display_busy is set for the item until it has run, so a wait
- * that timed out leaves the next request refused rather than racing a late
- * run (the semaphore alone would take that run for the new item's). */
+ * fall back after a failure; the control callbacks wait for each,
+ * disconnected() only queues its fallback. One item at a time: display_busy is
+ * set for the item until it has run, so a wait that timed out leaves the next
+ * request refused rather than racing a late run (the semaphore alone would
+ * take that run for the new item's). done() gives before it clears: a request
+ * let in by the clear then finds the late give counted, and its k_sem_reset()
+ * drops it. */
 static K_SEM_DEFINE(display_done, 0, 1);
 static atomic_t display_busy;
+/* The outstanding freeze's or show's request: taken by the item when it runs
+ * or by the wait that gives up on it, whichever comes first. Filed only by the
+ * holder of display_busy, so a late item never takes the next one's. */
+static atomic_t display_wanted;
+/* show()'s outcome, for the wait it ended. */
 static bool shown;
 
+static bool take_request(void) { return atomic_cas(&display_wanted, 1, 0); }
+
 static void done(void) {
-    atomic_clear(&display_busy);
     k_sem_give(&display_done);
+    atomic_clear(&display_busy);
 }
 
 static void freeze(struct k_work *work) {
     ARG_UNUSED(work);
-    beacon_sprite_freeze();
+    /* Without the request BEGIN was refused, and nothing would thaw it. */
+    if (take_request()) {
+        beacon_sprite_freeze();
+    }
     done();
 }
 
 static void show(struct k_work *work) {
     ARG_UNUSED(work);
-    shown = beacon_sprite_show(room(), ROOM_SIZE);
+    if (take_request()) {
+        shown = beacon_sprite_show(room(), ROOM_SIZE);
+    } else {
+        /* END reported RESULT_REJECTED; this also thaws the sprite. */
+        beacon_sprite_show(NULL, 0);
+    }
     done();
 }
 
+/* Takes no request: a fallback is due however late it runs. */
 static void fall_back(struct k_work *work) {
     ARG_UNUSED(work);
     beacon_sprite_show(NULL, 0);
@@ -241,20 +277,43 @@ static K_WORK_DEFINE(freeze_work, freeze);
 static K_WORK_DEFINE(show_work, show);
 static K_WORK_DEFINE(fall_back_work, fall_back);
 
-/* Runs work on the display work queue and waits for it: false when an
- * earlier item is still outstanding or this one does not finish in time. */
-static bool on_display(struct k_work *work) {
+/* Queues work on the display work queue: false when an earlier item is still
+ * outstanding or the queue refuses this one (ZMK starts its own queue in
+ * main(), after the advertising here has started). */
+static bool to_display(struct k_work *work) {
     if (!atomic_cas(&display_busy, 0, 1)) {
         LOG_WRN("the display work queue still owes an answer");
         return false;
     }
     k_sem_reset(&display_done);
-    k_work_submit_to_queue(zmk_display_work_q(), work);
+    atomic_set(&display_wanted, 1);
+    const int err = k_work_submit_to_queue(zmk_display_work_q(), work);
+    if (err < 0) {
+        /* No done() will come to clear it. */
+        atomic_clear(&display_busy);
+        LOG_WRN("the display work queue refused the item (%d)", err);
+        return false;
+    }
+    return true;
+}
+
+/* to_display() and the wait for the item: true once it has run, false when it
+ * was not queued or did not start in time; a freeze or a show is then taken
+ * back, a fallback still runs late. */
+static bool on_display(struct k_work *work) {
+    if (!to_display(work)) {
+        return false;
+    }
     if (k_sem_take(&display_done, K_MSEC(DISPLAY_WAIT_MS)) == 0) {
         return true;
     }
-    LOG_WRN("the display work queue did not answer in %d ms", DISPLAY_WAIT_MS);
-    return false;
+    if (take_request()) {
+        LOG_WRN("the display work queue did not answer in %d ms", DISPLAY_WAIT_MS);
+        return false;
+    }
+    /* The item took the request as the wait ran out: it is running. */
+    k_sem_take(&display_done, K_FOREVER);
+    return true;
 }
 
 static const struct bt_data ad[] = {
@@ -294,8 +353,9 @@ static void fill_report(struct bt_conn *conn) {
     xfer.source = pack == NULL ? SOURCE_NONE : pack == room() ? SOURCE_ROOM : SOURCE_EMBEDDED;
     /* During a transfer the room's pack is being erased under the frozen
      * sprite: its name is gone, the picture is still on the screen. After a
-     * failed one the fallback has run (end(), disconnected() wait for it)
-     * unless the display queue stalled; then the name is as unreliable. */
+     * failed one it stays gone until the fallback has run, which display_busy
+     * tells: disconnected() does not wait for it, and end()'s wait may have
+     * run out. */
     if (pack != NULL && (pack != room() || (xfer.state != STATE_RECEIVING &&
                                               !atomic_get(&display_busy)))) {
         name = sprite_pack_name(pack, &len);
@@ -369,11 +429,9 @@ static ssize_t end(uint16_t len) {
     } else if (!sprite_pack_valid(room(), xfer.expected, &total) || total != xfer.expected) {
         end_transfer(RESULT_NOT_A_PACK);
     } else {
-        shown = false;
-        on_display(&show_work);
-        end_transfer(shown ? RESULT_SHOWN : RESULT_REJECTED);
+        end_transfer(on_display(&show_work) && shown ? RESULT_SHOWN : RESULT_REJECTED);
     }
-    /* The player falls back by itself when it refuses a pack. */
+    /* A show that is refused or taken back falls back by itself. */
     if (xfer.result != RESULT_SHOWN && xfer.result != RESULT_REJECTED) {
         on_display(&fall_back_work);
     }
@@ -459,7 +517,8 @@ static void disconnected(struct bt_conn *conn, uint8_t reason) {
     current = NULL;
     if (xfer.state == STATE_RECEIVING) {
         end_transfer(RESULT_DISCONNECTED);
-        on_display(&fall_back_work);
+        /* No wait on this queue (header). */
+        to_display(&fall_back_work);
     }
     beacon_observer_scan_pause(false);
 }
