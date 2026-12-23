@@ -28,11 +28,6 @@ permissions:
 
 jobs:
   split:
-    strategy:
-      fail-fast: false
-      matrix:
-        broken: [none, does-not-compile]
-    name: split (${{ matrix.broken }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -89,34 +84,14 @@ jobs:
       - name: Build BabbleSim
         run: make -C "$WS/tools/bsim" -j "$(nproc)" everything
 
-      - name: Break it
-        env:
-          BROKEN: ${{ matrix.broken }}
-        run: python3 scripts/ble-sim/break.py "$BROKEN"
-
       - name: Build the images and run the simulation
         run: scripts/ble-sim/run.sh "$WS"
 
-      - name: Times
-        if: always()
-        run: |
-          stat -c '%w %y %n' "$WS"/tools/bsim/bin/tests_ble_beacon "$WS"/zmk/app/build/tests/ble/beacon/*output.log || true
-          du -sh "$WS"/zephyr "$WS"/modules "$WS"/optional "$WS"/tools || true
-          cd "$WS/zmk/app/build"
-          for image in central peripheral; do
-            echo "== $image"
-            grep -A3 "^warning:" "beacon-logs/$image.log" || true
-          done
-          for d in beacon beacon_peripheral; do
-            echo "== $d"
-            grep -E "^(# )?CONFIG_(BEACON_STATUS_BROADCAST|BT_EXT_ADV|BT_EXT_ADV_MAX_ADV_SET|ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING|SETTINGS|BT_SETTINGS|NVS|ZMK_BATTERY_REPORTING|BEACON_SIM_BATTERY|BEACON_OWN_BATTERY_LEFT)[ =]" "tests/ble/$d/zephyr/.config" || true
-          done
-
       - name: Upload the devices' output
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ble-sim-output-${{ matrix.broken }}
+          name: ble-sim-output
           # Not runner.temp, which is the host's path in a container job.
           path: ${{ env.WS }}/zmk/app/build/tests/ble/beacon/*output.log
           if-no-files-found: ignore

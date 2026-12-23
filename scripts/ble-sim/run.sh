@@ -4,7 +4,9 @@
 # broadcaster, its peripheral, a Bluetooth host and the observer, on one
 # simulated radio. It builds the four images against unpatched ZMK and has
 # ZMK's own app/run-ble-test.sh run them and compare what the observer read
-# with test/snapshot.log.
+# with test/snapshot.log: the key presses through a combo and two mod-taps, the
+# modifiers, both batteries, and whether the payloads ever stop. Range, the
+# real controller's timing and a dongle with two halves stay with the hardware.
 #
 #   scripts/ble-sim/run.sh <west workspace>
 #

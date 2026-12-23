@@ -22,8 +22,8 @@
     >;
 };
 
-/* Longer than a payload takes to go out, so that a key that interrupts the
- * hold can be a payload of its own. */
+/* Long enough for another key to interrupt the hold 600 ms in, when the
+ * mod-tap's own press has gone out (peripheral.overlay). */
 &mt { tapping-term-ms = <1000>; };
 
 / {
