@@ -24,7 +24,7 @@
 # its room are the status screen's, which only the prospector shield turns on).
 # --kconfig, --tag and --update with no target build every image.
 #
-# Options (local builds only: CI and releases build the plain image):
+# Options (local builds only: CI's build.yaml images and the release take none):
 #   --logging         USB CDC logging: CONFIG_ZMK_USB_LOGGING=y, a 4 KiB CDC ring
 #                     buffer that holds the boot log until the host opens the
 #                     port (ZMK's 1 KiB default keeps about 1 KB of it), and ZMK

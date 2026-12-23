@@ -151,12 +151,12 @@ config BEACON_SPRITE_GIF
       proportions that fits the space between the panel's top edge and the
       bar: at three quarters of its own tempo while nobody types, and stepped
       by the key presses the keyboard's broadcaster counts while it is typed
-      on (src/sprite.c). Empty: no embedded sprite, which is what CI and the
-      release build; with BEACON_SPRITE_RECEIVE the screen then shows the
-      pack received last, or no sprite until one arrives. A sprite needs
-      LVGL's 16-bit colour (LV_COLOR_DEPTH_16) and LVGL's own memory pool
-      (LV_Z_MEM_POOL_SYS_HEAP), both Zephyr's defaults: the build stops
-      without either.
+      on (src/sprite.c). Empty: no embedded sprite, as in the images that CI
+      builds from build.yaml and in the release; with BEACON_SPRITE_RECEIVE
+      the screen then shows the pack received last, or no sprite until one
+      arrives. A sprite needs LVGL's 16-bit colour (LV_COLOR_DEPTH_16) and
+      LVGL's own memory pool (LV_Z_MEM_POOL_SYS_HEAP), both Zephyr's
+      defaults: the build stops without either.
 
       The build fails when the box that the GIF's pictures ink together, its
       transparent margin cut off, does not fit that space at 1x
@@ -166,7 +166,9 @@ config BEACON_SPRITE_GIF
       (CMakeLists.txt; the prospector shield's default is 64 KiB with
       BEACON_SPRITE, which an embedded GIF or the receiver sets, and 48 KiB
       without).
-      Local builds: scripts/build.sh --sprite <gif> [--sprite-name <text>].
+      Local builds: scripts/build.sh --sprite <gif> [--sprite-name <text>],
+      or --sprite-conf <file>, which takes both from the sprite.conf that
+      tools/sprite_fetch.py writes.
 
       Used only with BEACON_SCREEN, and without a dependency on it on
       purpose: kconfig.py prints the value of any assigned symbol whose value
@@ -180,8 +182,10 @@ config BEACON_SPRITE_EMBEDDED
     help
       Set when BEACON_SPRITE_GIF names a file and the status screen
       (BEACON_SCREEN) is on: the image carries a sprite pack, which the
-      screen shows when the sprite room holds none (BEACON_SPRITE_RECEIVE)
-      and falls back to after a failed transfer.
+      screen shows when the sprite room holds no whole one
+      (BEACON_SPRITE_RECEIVE), and falls back to after a failed transfer and
+      in place of a received pack that the player refuses or that turns out
+      broken while it plays.
 
 config BEACON_SPRITE_RECEIVE
     bool "Receive a sprite pack over BLE into flash and play it"
@@ -326,8 +330,7 @@ config BEACON_SPRITE_NAME
       need Kconfig escaping, and without "??", a C trigraph in autoconf.h.
       Empty: no name for the embedded sprite. A received pack brings its own
       name (BEACON_SPRITE_RECEIVE), and that build always has the row, so
-      the screen of CI and the release build has an empty one until a pack
-      plays.
+      the screen of the release has an empty one until a pack plays.
 
       No dependency on purpose, for BEACON_SPRITE_GIF's reason: one on
       BEACON_SPRITE would print the name in every build where the sprite ends
@@ -335,9 +338,9 @@ config BEACON_SPRITE_NAME
 
       Like the GIF, the name is a personal file's and never goes into a
       repository: a local build passes it (scripts/build.sh --sprite <gif>
-      --sprite-name <text>, through a Kconfig fragment so that a failed
-      configure step, whose command line west prints, shows only the
-      fragment's path; a consumer derives it as it likes:
+      --sprite-name <text>, or --sprite-conf <file>, through a Kconfig
+      fragment so that a failed configure step, whose command line west
+      prints, shows only the fragment's path; a consumer derives it as it likes:
       tools/name_dictionary.py <csv> --number <n>, for example, prints a
       sprite's name from PokeAPI's species names).
 
