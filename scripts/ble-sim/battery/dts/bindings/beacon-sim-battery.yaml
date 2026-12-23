@@ -1,0 +1,14 @@
+# Copyright (c) 2026 akira-toriyama
+# SPDX-License-Identifier: MIT
+
+description: Fuel gauge for the simulated boards, which have none
+
+compatible: "beacon-sim-battery"
+
+include: base.yaml
+
+properties:
+  level:
+    type: int
+    required: true
+    description: The state of charge it reads, in percent
