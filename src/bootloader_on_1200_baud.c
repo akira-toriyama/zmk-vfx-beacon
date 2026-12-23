@@ -12,10 +12,11 @@
  *   is a bare NVIC_SystemReset(), and Zephyr 3.6 removed the code behind
  *   NRF_STORE_REBOOT_TYPE_GPREGRET; ZMK still declares the symbol, but nothing
  *   reads it), so only the retained boot mode reaches the bootloader.
- * - The callback runs on the USB device work queue inside the SET_LINE_CODING
- *   data stage; the status stage is sent only after it returns. The reboot is
- *   deferred so the host's request completes, and the callback must stay
- *   short (small work queue stack).
+ * - The callback runs on the nRF USBD driver's work queue (thread usbd_workq)
+ *   inside the SET_LINE_CODING data stage; the status stage is sent only after
+ *   it returns. The reboot is deferred so the host's request completes, and the
+ *   callback must stay short (that queue's stack is small,
+ *   CONFIG_USB_NRFX_WORK_QUEUE_STACK_SIZE).
  * - The boot mode is written before the delay, so any reset in between (e.g.
  *   a watchdog) also lands in the bootloader.
  * - The class driver calls back only when the rate changes, and resets the
@@ -23,12 +24,7 @@
  *   first, then 1200.
  * - The class driver keeps one rate callback per device, so this one also
  *   hands 2400 baud to the screen dump (screen_dump.c) when
- *   CONFIG_BEACON_SCREEN_DUMP is on. Without it the preprocessor removes that
- *   branch, and the Imprint Dongle's code stays as it was.
- *
- * Verified on hardware in canon (Seeed XIAO nRF52840 Sense, Adafruit UF2
- * bootloader 0.6.1, macOS, 2026-09-26) as the module patch this file was
- * moved from.
+ *   CONFIG_BEACON_SCREEN_DUMP is on.
  */
 
 #include <zephyr/device.h>
