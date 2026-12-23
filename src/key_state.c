@@ -12,11 +12,11 @@
  *   in the newest one's millisecond at a position already counted in it. Two
  *   presses of one key in the same millisecond (a link stall delivering press,
  *   release, press together) count once.
- * - Modifiers: one shows once confirmed as held: pressed for MOD_CONFIRM_MS,
- *   or another, non-modifier keycode pressed meanwhile. The second is the
- *   hold-tap's interrupt: it decides before it lets the captured key through,
- *   so the keycode order tells; the first stands for its timer. A lone
- *   modifier thus shows MOD_CONFIRM_MS late. A mod-tap depends on when its
+ * - Modifiers: one shows once confirmed as held: its keycode down for
+ *   MOD_CONFIRM_MS, or another, non-modifier keycode pressed meanwhile. The
+ *   second is the hold-tap's interrupt: it decides before it lets the captured
+ *   key through, so the keycode order tells; the first stands for its timer. A
+ *   lone modifier thus shows MOD_CONFIRM_MS late. A mod-tap depends on when its
  *   options have ZMK press the modifier (behavior_hold_tap.c):
  *   - By default at the hold decision, so a tap never shows. Held alone it
  *     shows MOD_CONFIRM_MS after the decision, and at once when another key
@@ -26,22 +26,27 @@
  *     which takes a longer tapping term than that.
  *   - hold-while-undecided-linger with it: the tap's own keycode goes down
  *     before the modifier comes up, and confirms it, so every tap shows.
+ * - Two keys on one modifier: it is held from the first one's keycode until the
+ *   last one's release. ZMK counts the same way for the host (hid.c).
  * - Latch: a confirmed modifier shows for MOD_LATCH_MS from its confirmation
  *   even when released sooner, because a set_data before the next advertising
  *   event replaces the one before it (status_broadcaster.c): a short
- *   Shift+letter would otherwise never go on air.
+ *   Shift+letter would otherwise go on air once or never. Each modifier has a
+ *   latch of its own, and only its next confirmation moves the end.
  */
 
 #include <string.h>
 
 #include "key_state.h"
+#include "status_payload.h"
 
 /* A modifier keycode held this long is a hold: ZMK's default tapping term,
  * fixed here, never read from the keymap. */
 #define MOD_CONFIRM_MS 200
-/* One advertising interval, the controller's random delay (up to 10 ms) and
- * a margin, so that a confirmed modifier goes on air at least once. */
-#define MOD_LATCH_MS 250
+/* Two advertising events, each up to one interval and the controller's random
+ * delay (up to 10 ms) after the one before, and a margin: a payload that the
+ * observer misses then does not lose the modifier. */
+#define MOD_LATCH_MS (2 * (BEACON_PAYLOAD_INTERVAL_MS + 10) + 30)
 
 bool key_state_press(struct key_state *keys, uint32_t position, int64_t timestamp) {
     if (timestamp < keys->newest_press) {
@@ -67,66 +72,73 @@ bool key_state_press(struct key_state *keys, uint32_t position, int64_t timestam
 
 static void confirm(struct key_state *keys, uint8_t mods, int64_t now) {
     keys->pending &= ~mods;
-    keys->mods.confirmed |= mods;
-    keys->mods.latched = keys->mods.confirmed;
-    keys->mods.latch_until = (uint32_t)now + MOD_LATCH_MS;
+    keys->confirmed |= mods;
+    for (unsigned int i = 0; i < KEY_STATE_MOD_COUNT; i++) {
+        if (mods & (1u << i)) {
+            keys->latched_until[i] = now + MOD_LATCH_MS;
+        }
+    }
     keys->confirmations++;
 }
 
-struct key_state_due key_state_confirm(struct key_state *keys, int64_t now) {
-    struct key_state_due due = {.refresh_ms = -1, .confirm_ms = -1};
+struct key_state_due key_state_timer(struct key_state *keys, int64_t now) {
+    const uint8_t before = keys->modifiers;
+    int64_t next = INT64_MAX;
     uint8_t over = 0;
 
     for (unsigned int i = 0; i < KEY_STATE_MOD_COUNT; i++) {
         if (keys->pending & (1u << i)) {
-            const int64_t left = keys->pressed_at[i] + MOD_CONFIRM_MS - now;
+            const int64_t term = keys->held_since[i] + MOD_CONFIRM_MS;
 
-            if (left <= 0) {
+            if (term <= now) {
                 over |= 1u << i;
-            } else if (due.confirm_ms < 0 || left < due.confirm_ms) {
-                due.confirm_ms = left;
+            } else if (term < next) {
+                next = term;
             }
         }
     }
     if (over) {
         confirm(keys, over, now);
-        due.refresh_ms = 0;
     }
-    return due;
+
+    /* A latch matters once its modifier is released, which comes here again. */
+    keys->modifiers = keys->confirmed;
+    for (unsigned int i = 0; i < KEY_STATE_MOD_COUNT; i++) {
+        const int64_t latch = keys->latched_until[i];
+
+        if (!(keys->confirmed & (1u << i)) && latch > now) {
+            keys->modifiers |= 1u << i;
+            if (latch < next) {
+                next = latch;
+            }
+        }
+    }
+    return (struct key_state_due){
+        .refresh = keys->modifiers != before,
+        .timer_ms = next < INT64_MAX ? next - now : -1,
+    };
 }
 
 struct key_state_due key_state_keycode(struct key_state *keys, uint8_t mods, bool pressed,
-                                       int64_t timestamp, int64_t now) {
-    struct key_state_due due = {.refresh_ms = -1, .confirm_ms = -1};
+                                       int64_t now) {
+    if (mods == 0 && pressed && keys->pending) {
+        confirm(keys, keys->pending, now);
+    }
+    for (unsigned int i = 0; i < KEY_STATE_MOD_COUNT; i++) {
+        const uint8_t bit = (uint8_t)(1u << i);
 
-    if (mods == 0) {
-        if (pressed && keys->pending) {
-            confirm(keys, keys->pending, now);
-            due.refresh_ms = 0;
+        if (!(mods & bit)) {
+            continue;
         }
-    } else if (pressed) {
-        for (unsigned int i = 0; i < KEY_STATE_MOD_COUNT; i++) {
-            if (mods & (1u << i)) {
-                keys->pressed_at[i] = timestamp;
+        if (pressed) {
+            if (keys->holds[i]++ == 0) {
+                keys->held_since[i] = now;
+                keys->pending |= bit;
             }
-        }
-        keys->pending |= mods;
-        due.confirm_ms = MOD_CONFIRM_MS;
-    } else {
-        keys->pending &= ~mods;
-        if (keys->mods.confirmed & mods) {
-            keys->mods.confirmed &= ~mods;
-            /* The release shows when the latch is over, now if it is. */
-            const int32_t latched_ms = (int32_t)(keys->mods.latch_until - (uint32_t)now);
-
-            due.refresh_ms = latched_ms > 0 ? latched_ms : 0;
+        } else if (keys->holds[i] > 0 && --keys->holds[i] == 0) {
+            keys->pending &= ~bit;
+            keys->confirmed &= ~bit;
         }
     }
-    return due;
-}
-
-uint8_t key_state_modifiers(const struct key_state_mods *mods, uint32_t now) {
-    const bool latched = (int32_t)(mods->latch_until - now) > 0;
-
-    return mods->confirmed | (latched ? mods->latched : 0);
+    return key_state_timer(keys, now);
 }

@@ -98,9 +98,19 @@
  * - Modifiers: the modifier keys of zmk_keycode_state_changed (a modifier
  *   key, a mod-tap's hold, a sticky key, and the explicit LS(LCTRL) kind;
  *   not the implicit modifiers of LS(A)) go into the payload once confirmed
- *   as held, for a minimum time each (key_state.c). A confirmation and a
- *   release both kick the tick. Keycode events and the confirm timer run on
- *   the system work queue; what the tick reads is atomic.
+ *   as held, for a minimum time each (key_state.c). The tick is kicked when
+ *   the payload's modifiers change: at a confirmation, at a release and at the
+ *   end of a released one's minimum time, which modifiers_work times.
+ *   key_state.c counts the keycodes that hold a modifier, which works because
+ *   this listener gets each of ZMK's keycode events once: a sticky key and a
+ *   hold-tap raise one again from their own place in the list, behind it.
+ * - Threads: ZMK raises the events of keys on the system work queue, and some
+ *   on Zephyr's input thread, which that queue interrupts: the keycodes of a
+ *   behavior that an input processor invokes (zmk,input-processor-behaviors),
+ *   and the presses that a combo raises again after a hold-tap invoked there
+ *   held them back (both read from ZMK's code). keys_lock covers the state of
+ *   the keys from the event to the timer that follows from it. The tick runs on
+ *   its own queue and reads atomics.
  */
 
 #include <errno.h>
@@ -174,43 +184,26 @@ static atomic_t keystrokes;
 static atomic_t advertising;
 
 static uint8_t newest_positions[KEY_STATE_POSITION_BYTES(ZMK_KEYMAP_LEN)];
-/* Which presses count and which modifiers show. The keycode events and the
- * confirm timer are taken to run on the system work queue, so the modifiers
- * have no lock. */
+/* Which presses count and which modifiers show, under keys_lock (header,
+ * "Threads"). */
 static struct key_state keys = {
     .newest_positions = newest_positions,
     .position_count = ZMK_KEYMAP_LEN,
 };
-/* For key_state_press(): new presses come on the system work queue, but a combo
- * can raise one again on Zephyr's input thread, if a hold-tap that an input
- * processor pressed had held it back (read from ZMK's code). */
-static struct k_spinlock press_lock;
-/* keys.mods for the tick, which runs on bcast_q. */
-static atomic_t mods_confirmed;
-static atomic_t mods_latched;
-static atomic_t mods_latch_until;
+static struct k_spinlock keys_lock;
+/* keys.modifiers for the tick, which runs on bcast_q. */
+static atomic_t modifiers;
 
 /* Counters for the stats line (logging builds only). */
 static atomic_t updates_ok;
 static atomic_t updates_err;
 static atomic_t start_failures;
 
-static uint8_t modifiers_on_air(void) {
-    struct key_state_mods mods;
-
-    /* follow_up() may run in between: it writes the latched ones before the
-     * new time, so a new time is never read with the old ones. */
-    mods.confirmed = (uint8_t)atomic_get(&mods_confirmed);
-    mods.latch_until = (uint32_t)atomic_get(&mods_latch_until);
-    mods.latched = (uint8_t)atomic_get(&mods_latched);
-    return key_state_modifiers(&mods, k_uptime_get_32());
-}
-
 static void fill_payload(void) {
     payload[BEACON_PAYLOAD_OFFSET_LEFT] = (uint8_t)atomic_get(&battery[0]);
     payload[BEACON_PAYLOAD_OFFSET_RIGHT] = (uint8_t)atomic_get(&battery[1]);
     payload[BEACON_PAYLOAD_OFFSET_KEYSTROKES] = (uint8_t)atomic_get(&keystrokes);
-    payload[BEACON_PAYLOAD_OFFSET_MODIFIERS] = modifiers_on_air();
+    payload[BEACON_PAYLOAD_OFFSET_MODIFIERS] = (uint8_t)atomic_get(&modifiers);
 }
 
 static int send_payload(void) {
@@ -359,32 +352,33 @@ static int status_broadcaster_init(void) {
 /* After ZMK's bt_enable() at APPLICATION 50. */
 SYS_INIT(status_broadcaster_init, APPLICATION, 90);
 
-static void kick(k_timeout_t delay) {
+static void kick(void) {
     if (atomic_get(&advertising)) {
-        k_work_reschedule_for_queue(&bcast_q, &tick_work, delay);
+        k_work_reschedule_for_queue(&bcast_q, &tick_work, K_NO_WAIT);
     }
 }
 
-static void confirm_due(struct k_work *work);
+static void modifiers_due(struct k_work *work);
 
-static K_WORK_DELAYABLE_DEFINE(confirm_work, confirm_due);
+static K_WORK_DELAYABLE_DEFINE(modifiers_work, modifiers_due);
 
+/* With keys_lock held. */
 static void follow_up(struct key_state_due due) {
-    if (due.refresh_ms >= 0) {
-        atomic_set(&mods_confirmed, keys.mods.confirmed);
-        atomic_set(&mods_latched, keys.mods.latched);
-        atomic_set(&mods_latch_until, keys.mods.latch_until);
-        kick(K_MSEC(due.refresh_ms));
+    if (due.refresh) {
+        atomic_set(&modifiers, keys.modifiers);
+        kick();
     }
-    if (due.confirm_ms >= 0) {
-        /* Does nothing while the work item waits for an earlier term. */
-        k_work_schedule(&confirm_work, K_MSEC(due.confirm_ms));
+    if (due.timer_ms >= 0) {
+        k_work_reschedule(&modifiers_work, K_MSEC(due.timer_ms));
     }
 }
 
-static void confirm_due(struct k_work *work) {
+static void modifiers_due(struct k_work *work) {
     ARG_UNUSED(work);
-    follow_up(key_state_confirm(&keys, k_uptime_get()));
+
+    k_spinlock_key_t key = k_spin_lock(&keys_lock);
+    follow_up(key_state_timer(&keys, k_uptime_get()));
+    k_spin_unlock(&keys_lock, key);
 }
 
 /* The modifier bits a keycode event holds or releases: a modifier key's own
@@ -412,17 +406,18 @@ static int peripheral_byte(uint8_t source) {
 #endif
 
 static bool press_counts(const struct zmk_position_state_changed *pos) {
-    k_spinlock_key_t key = k_spin_lock(&press_lock);
+    k_spinlock_key_t key = k_spin_lock(&keys_lock);
     const bool counts = key_state_press(&keys, pos->position, pos->timestamp);
-    k_spin_unlock(&press_lock, key);
+    k_spin_unlock(&keys_lock, key);
     return counts;
 }
 
 static int event_listener(const zmk_event_t *eh) {
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
-        follow_up(key_state_keycode(&keys, event_mods(kc), kc->state, kc->timestamp,
-                                    k_uptime_get()));
+        k_spinlock_key_t key = k_spin_lock(&keys_lock);
+        follow_up(key_state_keycode(&keys, event_mods(kc), kc->state, k_uptime_get()));
+        k_spin_unlock(&keys_lock, key);
         return ZMK_EV_EVENT_BUBBLE;
     }
 
@@ -450,7 +445,7 @@ static int event_listener(const zmk_event_t *eh) {
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
     if (pos != NULL && pos->state && press_counts(pos)) {
         atomic_inc(&keystrokes);
-        kick(K_NO_WAIT);
+        kick();
     }
     return ZMK_EV_EVENT_BUBBLE;
 }
