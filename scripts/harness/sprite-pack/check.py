@@ -308,13 +308,17 @@ def write_cases():
     same(REFUSE, "no stream", picture(b""))
     same(REFUSE, "a stream of a byte fewer than its row", picture(stored(row[:-1])))
     same(REFUSE, "a stored block of a byte more than its row", picture(stored(row + b"\0")))
+    same(REFUSE, "a copy past the row's end", picture(
+        fixed(*fixed_literals(row[:-2]), *fixed_copy(0), FIXED_END)))
     differs(NO_END, "a literal more than the row", picture(zeros([0], *[ZERO] * 12, END)))
     same(REFUSE, "a stored block cut in its lengths", picture(stored(row)[:3]))
     same(REFUSE, "a stored block cut in its data", picture(stored(row)[:-1]))
     differs(NO_END, "no last block", picture(stored(row, last=0)))
     differs(NO_END, "a block without its end", picture(fixed(*fixed_literals(row))))
     differs(ZLIB_ERROR, "a stored block with a wrong length check", picture(stored(row, check=0)))
-    differs(ZLIB_ERROR, "a block of type 3", picture(bits((1, 1), (3, 2))))
+    # Its bits after the type are a whole block in its own codes.
+    own = zeros([0], *[ZERO] * 11, END)
+    differs(ZLIB_ERROR, "a block of type 3", picture(bytes([own[0] | 3 << 1]) + own[1:]))
     differs(ZLIB_ERROR, "length code 286", picture(fixed((0xC6, -8), (0, -5), FIXED_END)))
     differs(ZLIB_ERROR, "distance code 30", picture(
         fixed(*fixed_copy(30), *fixed_literals(row[3:]), FIXED_END)))
