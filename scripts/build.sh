@@ -455,8 +455,11 @@ for row in "${TARGETS[@]}"; do echo "  ${row%%	*} / ${row##*	} -> firmware/${row
 
 # --init and the process group: without them bash, as process 1, ignores Ctrl-C,
 # and a third one ends the docker client (and the lock) but not the container.
+# No __pycache__ from the converter of a sprite build: on Linux the container's
+# root would own it in module/, and the next run's rsync could not delete it.
 docker run --rm \
   --init -e TINI_KILL_PROCESS_GROUP=1 \
+  -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$WS:/workspace" \
   -w /workspace/ws \
   -e ZEPHYR_BASE=/workspace/ws/zephyr \
