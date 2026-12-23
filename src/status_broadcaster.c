@@ -65,7 +65,7 @@
  *   app/ in zmk.map, checked 2026-09-29), so it sees a press before a hold-tap
  *   or a combo captures or consumes it; combo.c release_pressed_keys()
  *   re-raises the second and later captured presses from the first listener
- *   (ZMK_EVENT_RAISE), which the (position, timestamp) memory below skips
+ *   (ZMK_EVENT_RAISE), which key_state_press() does not count again
  *   (the timestamp is stamped once where the press arises, physical_layouts.c
  *   for the device's own keys and split/central.c for a half's, and copied
  *   on every re-raise). A press during the tick's own set_data queues one more run (a
@@ -75,25 +75,10 @@
  *   and a failed start retries at RETRY_MS, not at typing rate.
  * - Modifiers: the modifier keys of zmk_keycode_state_changed (a modifier
  *   key, a mod-tap's hold, a sticky key, and the explicit LS(LCTRL) kind;
- *   not the implicit modifiers of LS(A)) go
- *   into the payload once confirmed as held: pressed for MOD_CONFIRM_MS, or
- *   another, non-modifier keycode pressed meanwhile. The second is the
- *   hold-tap's interrupt: it decides before it lets the captured key through,
- *   so the keycode order tells; the first stands for its timer:
- *   MOD_CONFIRM_MS is ZMK's default tapping term and canon's thumbs' (canon
- *   config/imprint.keymap: hold-preferred mod-taps with hold-while-undecided,
- *   which press the modifier at key down and release it again when the key
- *   turns out a tap), never read from the keymap. A tap on such a thumb thus
- *   never shows, and a lone modifier shows MOD_CONFIRM_MS late; a mod-tap
- *   without hold-while-undecided presses its modifier only at the hold
- *   decision, so held alone it shows MOD_CONFIRM_MS after that, and at once
- *   when another key decides the hold (that key's keycode follows it). A confirmation and a release both kick the tick;
- *   a confirmed modifier stays in the payload for MOD_LATCH_MS from its
- *   confirmation even when released sooner, because a set_data before the
- *   next advertising event replaces the one before it (above): a short
- *   Shift+letter would otherwise never go on air. Keycode events and the
- *   confirm timer run on the system work queue; what the tick reads is
- *   atomic.
+ *   not the implicit modifiers of LS(A)) go into the payload once confirmed
+ *   as held, for a minimum time each (key_state.c). A confirmation and a
+ *   release both kick the tick. Keycode events and the confirm timer run on
+ *   the system work queue; what the tick reads is atomic.
  */
 
 #include <stdint.h>
@@ -113,6 +98,7 @@
 #include <zmk/events/position_state_changed.h>
 #include <zmk/keys.h>
 
+#include "key_state.h"
 #include "status_payload.h"
 
 LOG_MODULE_REGISTER(beacon_broadcaster, LOG_LEVEL_INF);
@@ -130,13 +116,6 @@ BUILD_ASSERT(CONFIG_BT_EXT_ADV_MAX_ADV_SET >= 2,
 #elif IS_ENABLED(CONFIG_BEACON_OWN_BATTERY_RIGHT)
 #define OWN_BYTE 1
 #endif
-/* A modifier keycode held this long is a hold: ZMK's default tapping term,
- * fixed here, never read from the keymap. */
-#define MOD_CONFIRM_MS 200
-/* One advertising interval, the controller's random delay (up to 10 ms) and
- * a margin, so that a confirmed modifier goes on air at least once. */
-#define MOD_LATCH_MS 250
-#define MOD_COUNT 8
 
 static uint8_t payload[BEACON_PAYLOAD_LEN] = {BEACON_PAYLOAD_PREFIX_INIT, BEACON_PAYLOAD_VERSION};
 static const struct bt_data ad[] = {
@@ -160,42 +139,13 @@ static atomic_t keystrokes;
 /* Set once the set advertises: from then on a press may kick the tick. */
 static atomic_t advertising;
 
-/* Modifiers (header). System work queue: the bits pressed and not yet
- * confirmed, when each was pressed, and the bits confirmed and still held.
- * Read by the tick: the confirmed bits, the bits latched by the last
- * confirmation and until when (k_uptime_get_32() ms). */
-static uint8_t mods_pending;
-static int64_t mods_pressed_at[MOD_COUNT];
-static uint8_t mods_held;
+/* Which presses count and which modifiers show. Every position and keycode
+ * event and the confirm timer run on the system work queue, so no lock. */
+static struct key_state keys;
+/* keys.mods for the tick, which runs on bcast_q. */
 static atomic_t mods_confirmed;
 static atomic_t mods_latched;
 static atomic_t mods_latch_until;
-static atomic_t mods_confirmations;
-
-/* The last presses counted, so that a re-raised one is not counted again
- * (header). Combos capture a few presses at most, even with an undecided
- * hold-tap holding some back first (canon: 2-key combos); every position
- * event runs on the system work queue, so no lock. The timestamp is a
- * millisecond: two presses of one key in the same millisecond (a link stall
- * delivering press, release, press together) count once. */
-#define SEEN_PRESSES 8
-static struct {
-    uint32_t position;
-    int64_t timestamp;
-} seen[SEEN_PRESSES];
-static unsigned int seen_next;
-
-static bool seen_before(const struct zmk_position_state_changed *pos) {
-    for (unsigned int i = 0; i < SEEN_PRESSES; i++) {
-        if (seen[i].timestamp == pos->timestamp && seen[i].position == pos->position) {
-            return true;
-        }
-    }
-    seen[seen_next].position = pos->position;
-    seen[seen_next].timestamp = pos->timestamp;
-    seen_next = (seen_next + 1) % SEEN_PRESSES;
-    return false;
-}
 
 /* Counters for the stats line (logging builds only). */
 static atomic_t updates_ok;
@@ -203,12 +153,14 @@ static atomic_t updates_err;
 static atomic_t start_failures;
 
 static uint8_t modifiers_on_air(void) {
-    uint8_t mods = (uint8_t)atomic_get(&mods_confirmed);
+    struct key_state_mods mods;
 
-    if ((int32_t)(atomic_get(&mods_latch_until) - k_uptime_get_32()) > 0) {
-        mods |= (uint8_t)atomic_get(&mods_latched);
-    }
-    return mods;
+    /* follow_up() may run in between: it writes the latched ones before the
+     * new time, so a new time is never read with the old ones. */
+    mods.confirmed = (uint8_t)atomic_get(&mods_confirmed);
+    mods.latch_until = (uint32_t)atomic_get(&mods_latch_until);
+    mods.latched = (uint8_t)atomic_get(&mods_latched);
+    return key_state_modifiers(&mods, k_uptime_get_32());
 }
 
 static void fill_payload(void) {
@@ -284,7 +236,7 @@ static void log_stats(struct k_work *work) {
             adv != NULL ? "advertising" : "not advertising", (long)atomic_set(&updates_ok, 0),
             (long)atomic_set(&updates_err, 0), (long)atomic_get(&start_failures),
             (unsigned int)atomic_get(&battery[0]), (unsigned int)atomic_get(&battery[1]),
-            (unsigned long)atomic_get(&keystrokes), (unsigned long)atomic_get(&mods_confirmations),
+            (unsigned long)atomic_get(&keystrokes), (unsigned long)keys.confirmations,
             LOG_PERIOD_MS / 1000);
     k_work_schedule(&stats_work, K_MSEC(LOG_PERIOD_MS));
 }
@@ -328,44 +280,26 @@ static void kick(k_timeout_t delay) {
     }
 }
 
-static void confirm_mods(uint8_t mods) {
-    mods_pending &= ~mods;
-    mods_held |= mods;
-    atomic_or(&mods_confirmed, mods);
-    atomic_set(&mods_latched, mods_held);
-    atomic_set(&mods_latch_until, k_uptime_get_32() + MOD_LATCH_MS);
-    atomic_inc(&mods_confirmations);
-    kick(K_NO_WAIT);
-}
-
 static void confirm_due(struct k_work *work);
 
 static K_WORK_DELAYABLE_DEFINE(confirm_work, confirm_due);
 
-/* Confirms the pending modifiers whose term is over and waits for the next. */
+static void follow_up(struct key_state_due due) {
+    if (due.refresh_ms >= 0) {
+        atomic_set(&mods_confirmed, keys.mods.confirmed);
+        atomic_set(&mods_latched, keys.mods.latched);
+        atomic_set(&mods_latch_until, keys.mods.latch_until);
+        kick(K_MSEC(due.refresh_ms));
+    }
+    if (due.confirm_ms >= 0) {
+        /* Does nothing while the work item waits for an earlier term. */
+        k_work_schedule(&confirm_work, K_MSEC(due.confirm_ms));
+    }
+}
+
 static void confirm_due(struct k_work *work) {
     ARG_UNUSED(work);
-    const int64_t now = k_uptime_get();
-    int64_t next = INT64_MAX;
-    uint8_t due = 0;
-
-    for (unsigned int i = 0; i < MOD_COUNT; i++) {
-        if (mods_pending & BIT(i)) {
-            const int64_t at = mods_pressed_at[i] + MOD_CONFIRM_MS;
-
-            if (at <= now) {
-                due |= BIT(i);
-            } else {
-                next = MIN(next, at);
-            }
-        }
-    }
-    if (due) {
-        confirm_mods(due);
-    }
-    if (next != INT64_MAX) {
-        k_work_schedule(&confirm_work, K_MSEC(next - now));
-    }
+    follow_up(key_state_confirm(&keys, k_uptime_get()));
 }
 
 /* The modifier bits a keycode event holds or releases: a modifier key's own
@@ -378,39 +312,6 @@ static uint8_t event_mods(const struct zmk_keycode_state_changed *ev) {
         mods |= BIT(ev->keycode - HID_USAGE_KEY_KEYBOARD_LEFTCONTROL);
     }
     return mods;
-}
-
-static void on_keycode(const struct zmk_keycode_state_changed *ev) {
-    const uint8_t mods = event_mods(ev);
-
-    if (mods == 0) {
-        if (ev->state && mods_pending) {
-            confirm_mods(mods_pending);
-        }
-        return;
-    }
-    if (ev->state) {
-        for (unsigned int i = 0; i < MOD_COUNT; i++) {
-            if (mods & BIT(i)) {
-                mods_pressed_at[i] = ev->timestamp;
-            }
-        }
-        mods_pending |= mods;
-        /* A pending work item is due no later than this one's term. */
-        if (!k_work_delayable_is_pending(&confirm_work)) {
-            k_work_schedule(&confirm_work, K_MSEC(MOD_CONFIRM_MS));
-        }
-        return;
-    }
-    mods_pending &= ~mods;
-    if (mods_held & mods) {
-        mods_held &= ~mods;
-        atomic_and(&mods_confirmed, (atomic_val_t) ~(unsigned int)mods);
-        /* The release goes out when the latch is over, now if it is. */
-        const int32_t latched_ms = (int32_t)(atomic_get(&mods_latch_until) - k_uptime_get_32());
-
-        kick(K_MSEC(MAX(latched_ms, 0)));
-    }
 }
 
 #if IS_ENABLED(CONFIG_ZMK_BATTERY_REPORTING)
@@ -428,7 +329,8 @@ static int peripheral_byte(uint8_t source) {
 static int event_listener(const zmk_event_t *eh) {
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
-        on_keycode(kc);
+        follow_up(key_state_keycode(&keys, event_mods(kc), kc->state, kc->timestamp,
+                                    k_uptime_get()));
         return ZMK_EV_EVENT_BUBBLE;
     }
 
@@ -454,7 +356,7 @@ static int event_listener(const zmk_event_t *eh) {
 #endif
 
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
-    if (pos != NULL && pos->state && !seen_before(pos)) {
+    if (pos != NULL && pos->state && key_state_press(&keys, pos->position, pos->timestamp)) {
         atomic_inc(&keystrokes);
         kick(K_NO_WAIT);
     }
