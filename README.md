@@ -314,8 +314,8 @@ Three routes, by what you have (Then, as you want them: a sprite, above):
   katakana (A sprite image from GitHub Actions, below). One sprite an image:
   another sprite is another run and another flash.
 - **Docker: a local build.** `python3 tools/sprite_fetch.py --number <n>
-  --out <dir>` fetches the number's GIF as `<dir>/sprite.gif` and writes its
-  name into `<dir>/sprite.conf` (`--lang ja` for the katakana name, as the
+  --lang en --out <dir>` fetches the number's GIF as `<dir>/sprite.gif` and writes
+  its name into `<dir>/sprite.conf` (`--lang ja` for the katakana name, as the
   sender names it; the Actions route's repository inputs are its flags), and
   `./scripts/build.sh --sprite <dir>/sprite.gif --sprite-name <that name>`
   builds `firmware/prospector-sprite.uf2` (Building this repository, below).
