@@ -47,9 +47,9 @@ cmd_pairs() {
       rows = rows b "\t" s "\n"
     }
     /^[[:space:]]*#/ { next }
-    /^[[:space:]]*-[[:space:]]/ { item(); start = NR; b = ""; s = "" }
-    /^[[:space:]]*(-[[:space:]]*)?board:[[:space:]]/  { t = $0; sub(/.*board:[[:space:]]*/,  "", t); b = t }
-    /^[[:space:]]*(-[[:space:]]*)?shield:[[:space:]]/ { t = $0; sub(/.*shield:[[:space:]]*/, "", t); s = t }
+    /^[[:space:]]*-([[:space:]]|$)/ { item(); start = NR; b = ""; s = "" }
+    /^[[:space:]]*(-[[:space:]]*)?board:[[:space:]]/  { t = $0; sub(/.*board:[[:space:]]*/,  "", t); b = (b == "" ? t : b " " t) }
+    /^[[:space:]]*(-[[:space:]]*)?shield:[[:space:]]/ { t = $0; sub(/.*shield:[[:space:]]*/, "", t); s = (s == "" ? t : s " " t) }
     END {
       item()
       if (start == 0) {
@@ -111,6 +111,9 @@ check_settings() {
       sub(/=.*/, "", symbol)
       value = substr($0, length(symbol) + 2)
       sub(/[ \t\r]+$/, "", value)
+      # As Kconfig: the y or n of a bool, a string to its closing quote.
+      if (value ~ /^[yn]/) value = substr(value, 1, 1)
+      else if (match(value, /^"([^\\"]|\\.)*"/)) value = substr(value, 1, RLENGTH)
       if (kind == "config") have[symbol] = value
       else want(symbol, value)
       next
