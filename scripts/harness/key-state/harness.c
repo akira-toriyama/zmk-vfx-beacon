@@ -6,15 +6,17 @@
  * Typed sequences given to src/key_state.c, and the payloads that come of
  * them: the modifiers and the count of key presses, each time they change.
  *
- * It stands in for status_broadcaster.c with a clock of its own: the timer
- * that confirms modifiers, and the tick, which refreshes the payload every
+ * It stands in for status_broadcaster.c with a clock of its own: the timer of
+ * the modifiers, and the tick, which refreshes the payload every
  * BEACON_PAYLOAD_INTERVAL_MS or when asked. When both are due in the same
  * millisecond the tick comes second, as its thread has the lower priority.
  *
- * Exit 0 when every sequence gives its payloads, 1 with both lists otherwise.
+ * Exit 0 when every sequence gives its payloads, 1 with both lists otherwise,
+ * or as soon as the timer is due again at once, which would never end.
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "key_state.h"
@@ -35,10 +37,10 @@ struct payload {
 static struct {
     const char *name;
     struct key_state keys;
-    struct key_state_mods mods; /* the tick's copy */
-    int64_t start;              /* the uptime at 0 ms */
-    int now;                    /* in ms, as every time here */
-    int confirm_at;             /* -1: not scheduled */
+    uint8_t mods;  /* the tick's copy */
+    int64_t start; /* the uptime at 0 ms */
+    int now;       /* in ms, as every time here */
+    int timer_at;  /* -1: not scheduled */
     int tick_at;
     uint8_t presses;
     struct payload last;
@@ -54,18 +56,21 @@ static int64_t uptime(int at) {
 }
 
 static void follow_up(struct key_state_due due) {
-    if (due.refresh_ms >= 0) {
-        sim.mods = sim.keys.mods;
-        sim.tick_at = sim.now + (int)due.refresh_ms;
+    if (due.refresh) {
+        sim.mods = sim.keys.modifiers;
+        sim.tick_at = sim.now;
     }
-    if (due.confirm_ms >= 0 && sim.confirm_at < 0) {
-        sim.confirm_at = sim.now + (int)due.confirm_ms;
+    if (due.timer_ms == 0) {
+        printf("FAIL %s\n  the timer is due again at once, at %d ms\n", sim.name, sim.now);
+        exit(1);
+    }
+    if (due.timer_ms > 0) {
+        sim.timer_at = sim.now + (int)due.timer_ms;
     }
 }
 
 static void tick(void) {
-    const struct payload p = {sim.now, key_state_modifiers(&sim.mods, (uint32_t)uptime(sim.now)),
-                              sim.presses};
+    const struct payload p = {sim.now, sim.mods, sim.presses};
 
     if ((p.mods != sim.last.mods || p.presses != sim.last.presses) &&
         sim.count < sizeof(sim.shown) / sizeof(sim.shown[0])) {
@@ -77,11 +82,11 @@ static void tick(void) {
 
 /* Lets the time pass, up to the events of the millisecond `at`. */
 static void until(int at) {
-    while (sim.tick_at < at || (sim.confirm_at >= 0 && sim.confirm_at < at)) {
-        if (sim.confirm_at >= 0 && sim.confirm_at <= sim.tick_at) {
-            sim.now = sim.confirm_at;
-            sim.confirm_at = -1;
-            follow_up(key_state_confirm(&sim.keys, uptime(sim.now)));
+    while (sim.tick_at < at || (sim.timer_at >= 0 && sim.timer_at < at)) {
+        if (sim.timer_at >= 0 && sim.timer_at <= sim.tick_at) {
+            sim.now = sim.timer_at;
+            sim.timer_at = -1;
+            follow_up(key_state_timer(&sim.keys, uptime(sim.now)));
         } else {
             sim.now = sim.tick_at;
             tick();
@@ -97,7 +102,7 @@ static void begin(const char *name) {
     sim.keys.newest_positions = newest_positions;
     sim.keys.position_count = POSITIONS;
     sim.name = name;
-    sim.confirm_at = -1;
+    sim.timer_at = -1;
 }
 
 /* A key press that ZMK raises at `at`, stamped `stamp`. */
@@ -113,18 +118,15 @@ static void press(int at, uint32_t position) {
     raise_press(at, position, at);
 }
 
-/* A keycode that ZMK raises at `at`, stamped `stamp`. */
-static void raise_keycode(int at, uint8_t mods, bool pressed, int stamp) {
-    until(at);
-    follow_up(key_state_keycode(&sim.keys, mods, pressed, uptime(stamp), uptime(at)));
-}
-
+/* The keycodes that ZMK raises at `at`. */
 static void down(int at, uint8_t mods) {
-    raise_keycode(at, mods, true, at);
+    until(at);
+    follow_up(key_state_keycode(&sim.keys, mods, true, uptime(at)));
 }
 
 static void up(int at, uint8_t mods) {
-    raise_keycode(at, mods, false, at);
+    until(at);
+    follow_up(key_state_keycode(&sim.keys, mods, false, uptime(at)));
 }
 
 static void print_payloads(const char *what, const struct payload *p, size_t n) {
@@ -316,24 +318,24 @@ static void modifiers(void) {
     down(2100, LETTER);
     SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1480, 0, 2}, {2100, 0, 3});
 
-    begin("hold-tap: decided by its timer, its modifier comes late with the stamp of the press");
+    begin("hold-tap: decided by its timer, its modifier comes a term late");
     press(1000, 10);
-    raise_keycode(1200, LCTRL, true, 1000);
+    down(1200, LCTRL);
     up(2000, LCTRL);
     SHOWS({1000, 0, 1}, {1400, LCTRL, 1}, {2000, 0, 1});
 
     begin("hold-tap: decided by a letter, whose keycode comes after the modifier");
     press(1000, 10);
     press(1050, 11);
-    raise_keycode(1100, LCTRL, true, 1000);
-    raise_keycode(1100, LETTER, true, 1050);
+    down(1100, LCTRL);
+    down(1100, LETTER);
     up(1100, LETTER);
     up(1600, LCTRL);
     SHOWS({1000, 0, 1}, {1050, 0, 2}, {1100, LCTRL, 2}, {1600, 0, 2});
 
     begin("hold-tap: decided by its timer while another modifier's term runs");
     down(1000, LCTRL);
-    raise_keycode(1150, LALT, true, 950);
+    down(1150, LALT);
     up(1700, LCTRL);
     up(1800, LALT);
     SHOWS({1200, LCTRL, 0}, {1350, LCTRL | LALT, 0}, {1700, LALT, 0}, {1800, 0, 0});
