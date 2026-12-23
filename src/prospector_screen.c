@@ -5,8 +5,9 @@
  *
  * ZMK custom status screen for the prospector shield: the HP bar (hp_bar.h)
  * along the bottom and, with CONFIG_BEACON_SPRITE, the sprite (sprite.h)
- * above it, filling the space between the panel's top edge and the bar,
- * SPRITE_INSET_PX in from the edges and standing on the bar.
+ * above it, standing on the bar at the largest size of its proportions that
+ * fits the space up to the panel's top edge, SPRITE_INSET_PX in from the top
+ * and side edges.
  *
  * The screen must not render through a layer (no opa_layered, transform,
  * blend mode or bitmap mask on it): sprite.c's blit() writes into the display
@@ -49,7 +50,7 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE),
 
 /* A payload older than this greys the HP bar. The broadcaster sends one every
  * BEACON_PAYLOAD_INTERVAL_MS, so lost ones never come near it; a minute also
- * rides out a reboot or reflash of the Imprint Dongle without greying the
+ * rides out a reboot or reflash of the keyboard's central without greying the
  * screen, and the battery levels shown change far slower than that. */
 #define STALE_AFTER_MS 60000
 #define REFRESH_MS 500
@@ -106,8 +107,8 @@ lv_obj_t *zmk_display_status_screen(void) {
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* The HP bar first: the sprite names it, and moves itself to the front
-     * of the screen's children (sprite.c). */
+    /* The HP bar first: the sprite names it, and makes itself the screen's
+     * first child (sprite.c). */
     beacon_hp_bar_create(screen, SCREEN_W);
 #if IS_ENABLED(CONFIG_BEACON_SPRITE)
     const lv_area_t box = {

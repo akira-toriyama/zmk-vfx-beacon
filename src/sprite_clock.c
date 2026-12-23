@@ -32,17 +32,17 @@
  * bounds the loop after a long stall. */
 #define CATCHUP_MAX 256
 /* The tempo resumes this long after the last key press arrived, the frames
- * still queued dropped: a pick of its own (the user's) that equals
+ * still queued dropped. Chosen by eye on the panel, and equal to
  * BEACON_PAYLOAD_INTERVAL_MS (status_payload.h), so the queue never outlives
  * the presses of one payload and the sprite never stands still between the
  * last step and the tempo. */
 #define KEY_GRACE_MS 200
-/* Frames a key press queues: the user's pick. */
+/* Frames a key press queues: chosen by eye on the panel. */
 #define FRAMES_PER_PRESS 8
 /* Frames queued at most, four presses' worth; a burst beyond loses the rest. */
 #define FRAMES_QUEUE_MAX (4 * FRAMES_PER_PRESS)
 /* A queue above one press's worth drains in about this many renders (a render
- * took 27-51 ms with the pack, hardware 2026-10-06). */
+ * takes 27-51 ms). */
 #define DRAIN_RENDERS 6
 /* The pack's delay unit. */
 #define DELAY_UNIT_MS 10
