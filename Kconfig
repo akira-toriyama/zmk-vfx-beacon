@@ -222,7 +222,7 @@ config BEACON_SPRITE_RECEIVE
       the device then disconnects. The flash erase needs
       SOC_FLASH_NRF_PARTIAL_ERASE (selected; a page erase without it halts
       the CPU, and a long erase drops the connection); a SoC without partial
-      erase fails src/ble_receiver.c's BUILD_ASSERT. The player needs what
+      erase fails src/sprite_room.c's BUILD_ASSERT. The player needs what
       BEACON_SPRITE_GIF's help says of LVGL.
 
       On any display the option raises the defaults of the link, each of

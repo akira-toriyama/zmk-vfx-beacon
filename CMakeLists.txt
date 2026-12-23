@@ -14,7 +14,7 @@ if(CONFIG_BEACON_SCREEN)
   target_sources_ifdef(CONFIG_BEACON_HP_BAR_NAME_ROW app PRIVATE src/font_pkmn.c)
   target_sources_ifdef(CONFIG_BEACON_SCREEN_OFF app PRIVATE src/screen_off.c)
   target_sources_ifdef(CONFIG_BEACON_SPRITE app PRIVATE src/sprite.c src/sprite_clock.c src/sprite_pack.c src/inflate.c)
-  target_sources_ifdef(CONFIG_BEACON_SPRITE_RECEIVE app PRIVATE src/ble_receiver.c)
+  target_sources_ifdef(CONFIG_BEACON_SPRITE_RECEIVE app PRIVATE src/ble_receiver.c src/sprite_room.c)
 endif()
 
 target_sources_ifdef(CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD app PRIVATE src/bootloader_on_1200_baud.c)
