@@ -755,8 +755,8 @@ gives the command.
 
 Only the log may share the dump's port. A build that puts Zephyr's serial shell,
 mcumgr's UART transport, the console's input, the Bluetooth monitor or the lines
-of `CONFIG_LOG_MODE_MINIMAL` on it stops, and the message names what to point at
-another UART. `CONFIG_BEACON_SCREEN_DUMP=n` takes the dump out instead.
+of `CONFIG_LOG_MODE_MINIMAL` on it stops, and the message says what to change.
+`CONFIG_BEACON_SCREEN_DUMP=n` takes the dump out instead.
 
 **The log.** The shield's default image writes nothing to the port. Three lines
 in `config/prospector.conf` make an image that logs to it at 115200
@@ -780,7 +780,7 @@ line of this table (`N` is a number):
 
 | Line | From | What it says |
 | --- | --- | --- |
-| `N status payloads in 60 s; so far N keystrokes, N counter restarts (last jump N)` | The Prospector Dongle, every minute | How well it hears the keyboard, which sends 300 payloads a minute; 264 to 285 arrived from the one keyboard it has run with. 0 is the grey `HP` (The screen, above). A counter restart is a keyboard that rebooted, or a second one on the channel. |
+| `N status payloads in 60 s; so far N keystrokes, N counter restarts (last jump N)` | The Prospector Dongle, every minute | How well it hears the keyboard, which sends 300 payloads a minute; 264 to 285 arrived from the one keyboard it has run with. 0 is the grey `HP` (The screen, above). A counter restart is a keyboard that rebooted and sent again within a second, or another keyboard on the channel. |
 | `battery left N right N` | The Prospector Dongle, at each change | The two batteries, 0 for no reading. |
 | `screen left N right N (fresh, payload N ms ago, N keystrokes)` | The Prospector Dongle, every minute and at each change of the bar | What the bar shows; `stale` in place of `fresh` is the grey `HP`. |
 | `screen off: no key press for N s`, `screen on: key press` | The Prospector Dongle | `CONFIG_BEACON_SCREEN_OFF_AFTER_S` at work. |
