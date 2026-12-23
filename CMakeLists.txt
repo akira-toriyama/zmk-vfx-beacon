@@ -29,7 +29,7 @@ target_sources_ifdef(CONFIG_BEACON_STATUS_BROADCAST app PRIVATE src/status_broad
 # run: a packed canvas and the decoded picture 0 (stride x height bytes each);
 # the reserve is for the screen's widgets and the draw tasks (on hardware the
 # pool peaked 4.9 KB above the sprite's block). The canvas size goes to the
-# sources as BEACON_SPRITE_GIF_W/_H, and prospector_screen.c asserts that it
+# sources as BEACON_SPRITE_CANVAS_W/_H, and prospector_screen.c asserts that it
 # fits the sprite box it lays out. The name goes into the pack too, as the
 # converter checks it (15 bytes of UTF-8 in one of the HP bar's two alphabets;
 # its message names no character of it, and says which of the two inputs is
@@ -67,7 +67,7 @@ if(CONFIG_BEACON_SPRITE_EMBEDDED)
   set(sprite_w ${CMAKE_MATCH_1})
   set(sprite_h ${CMAKE_MATCH_2})
   set(sprite_bpp ${CMAKE_MATCH_3})
-  target_compile_definitions(app PRIVATE BEACON_SPRITE_GIF_W=${sprite_w} BEACON_SPRITE_GIF_H=${sprite_h})
+  target_compile_definitions(app PRIVATE BEACON_SPRITE_CANVAS_W=${sprite_w} BEACON_SPRITE_CANVAS_H=${sprite_h})
 
   if(sprite_bpp EQUAL 4)
     math(EXPR sprite_stride "(${sprite_w} + 1) / 2")

@@ -393,20 +393,12 @@ static bool set_side(uint8_t side) {
         const uint8_t *rgb = a->palette + 3 * i;
         sprite.lut[i + 1] = (uint16_t)((rgb[0] & 0xf8) << 8 | (rgb[1] & 0xfc) << 3 | rgb[2] >> 3);
     }
-    const uint32_t start = k_cycle_get_32();
     if (sprite_pack_decode(a, 0, sprite.dict, NULL) != 0) {
         return false;
     }
-    const uint32_t dict_us = cycles_to_us(k_cycle_get_32() - start);
-
     sprite.picture = UINT16_MAX;
     sprite.shown = UINT16_MAX;
-    if (!load_picture(frame_picture(0))) {
-        return false;
-    }
-    LOG_DBG("side %u: %ux%u, %u pictures, %u frames, dictionary in %u us", side, a->width,
-            a->height, a->pictures, a->frames, dict_us);
-    return true;
+    return load_picture(frame_picture(0));
 }
 
 /* Opens file as sprite.file with its animation `side` decoded; every
