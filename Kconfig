@@ -121,15 +121,17 @@ config BEACON_SCREEN_DUMP
 
       The dump holds ZMK's display work queue for that time, so the device
       needs the dedicated one, CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y,
-      which the prospector shield sets. On ZMK's default, the system work
-      queue, a keyboard would scan no key meanwhile.
+      which the prospector shield sets: the build stops without it. On ZMK's
+      default, the system work queue, a keyboard would scan no key meanwhile.
 
       Nothing but the log may use the dump's port. Zephyr's serial shell
       stalls the dump, mcumgr's UART transport and the console's input hang
-      the device, and the Bluetooth monitor (BT_DEBUG_MONITOR_UART) writes
-      between the bands (read from the code). The xiao_ble board points each
-      of them at its one CDC ACM port: point it at another UART
-      (BT_DEBUG_MONITOR_RTT for the monitor), or turn this option off.
+      the device, and the Bluetooth monitor (BT_DEBUG_MONITOR_UART) and
+      minimal logging (LOG_MODE_MINIMAL) write between the bands (read from
+      the code). The build stops with one of them on a CDC ACM port, and the
+      xiao_ble board points each of them at its one: point it at another UART
+      (BT_DEBUG_MONITOR_RTT for the monitor), take another log mode, or turn
+      this option off.
 
       It uses the 1200 baud entry's rate callback (the CDC ACM class driver
       keeps one per device), hence the dependency. The prospector shield

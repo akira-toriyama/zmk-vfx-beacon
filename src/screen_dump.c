@@ -3,13 +3,15 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Screen dump: when the host sets a CDC ACM port to 2400 baud, the whole
- * screen is rendered once more and each band LVGL flushes to the panel is sent
- * over that port, straight from LVGL's draw buffer. canon's
- * scripts/dongle.py shot reads it and writes a PNG.
+ * Screen dump: when the host changes a CDC ACM port to 2400 baud from another
+ * rate, the whole screen is rendered once more and each band LVGL flushes to
+ * the panel is sent over that port, straight from LVGL's draw buffer, for the
+ * host to turn into a picture. tools/beacon_port.py shot is one reader.
  *
- * Wire format, the contract with dongle.py (change both together and bump
- * DUMP_VERSION); integers are little-endian:
+ * Wire format, version DUMP_VERSION (the start record's version byte): a
+ * change to any record is a new version, and a reader takes only the versions
+ * it knows, so beacon_port.py's DUMP_VERSION moves with this one. Integers are
+ * little-endian:
  *
  *   start  A5 'S' 'C' 'R'  version:u8  format:u8  width:u16  height:u16
  *   band   A5 'B' 'N' 'D'  x1:u16 y1:u16 x2:u16 y2:u16, then the band's pixels
@@ -21,7 +23,7 @@
  * format 1 = RGB565 high byte first (the panel's order: LV_COLOR_16_SWAP),
  * 2 = low byte first. The bands of one dump tile the screen exactly once. The
  * port can carry older output ahead of the start record (log lines, the tail
- * of an abandoned dump): the reader skips to the start or error tag.
+ * of an abandoned dump): a reader skips to the start or error tag.
  *
  * - No pixel buffer of its own: a copy of the screen (280x240 RGB565,
  *   134,400 B) exceeds the RAM any build has left, and the panel cannot be
@@ -37,24 +39,39 @@
  *   its width and height (partial render mode). lv_display_flush_is_last()
  *   marks the refresh's last band; lv_display_flush_ready() does not clear it.
  * - All of it runs on ZMK's display work queue, LVGL's only thread
- *   (LV_USE_OS=0): the screen stands still while the bands are sent.
+ *   (LV_USE_OS=0): the screen stands still while the bands are sent. On the
+ *   system work queue, ZMK's default, key scanning and hold-tap timers would
+ *   stand still too, so the build asks for the dedicated queue (asserted
+ *   below).
  * - Bytes go into the TX ring only between USB transfers: uart_irq_tx_ready()
- *   and uart_fifo_fill() under one irq_lock() against the USB work queue.
- *   Zephyr's legacy cdc_acm.c frees a transfer's ring space as it starts the
- *   transfer (tx_work_handler), and the nRF USBD reads that memory one 64-byte
- *   packet at a time as the host takes them (nrf_usbd_common.c), so a fill
- *   during a transfer would overwrite bytes not yet sent. uart_poll_out() drops
- *   bytes on a full ring instead. The TX interrupt flag is on for the dump
- *   only: with no UART callback set it gates uart_irq_tx_ready() and nothing
- *   else, and nothing else on this port uses the interrupt API (the log backend
- *   and the console write with poll_out). A host that takes no transfer for
- *   STALL_MS ends the dump without its end record.
+ *   and uart_fifo_fill() under one irq_lock() against the USB stack's work
+ *   queue (USB_WORK_Q, thread usbworkq). On that queue Zephyr's legacy
+ *   cdc_acm.c frees a transfer's ring space as it starts the transfer
+ *   (tx_work_handler), and the nRF USBD reads that memory one 64-byte packet
+ *   at a time as the host takes them (nrf_usbd_common.c), so a fill during a
+ *   transfer would overwrite bytes not yet sent. uart_poll_out() drops bytes
+ *   on a full ring instead. A host that takes no transfer for STALL_MS ends
+ *   the dump without its end record.
+ * - The TX interrupt flag is on for the dump only. It gates uart_irq_tx_ready()
+ *   and nothing else while no driver has set a UART callback on the port, and
+ *   a driver that sets one can break the dump (read from the code). The serial
+ *   shell's callback turns the flag off whenever the shell has nothing to
+ *   send: the dump stalls. The callbacks of mcumgr's UART driver and of the
+ *   console's input loop while uart_irq_is_pending(), which the flag keeps
+ *   true, on USB_WORK_Q, whose thread is cooperative: the device hangs. The
+ *   build refuses all three on a CDC ACM port (asserted below). It takes ZMK
+ *   Studio's: with no reply to send, that callback does nothing.
  * - A logging image writes its log to the same port. Every active log backend
  *   is paused for the dump, once the log thread has finished the line it may be
  *   in the middle of (log_buffered_cnt() counts a message until it is fully
  *   processed); the lines logged meanwhile are dropped. The log thread activates
  *   the backends only when it starts (CONFIG_LOG_PROCESS_THREAD_STARTUP_DELAY_MS
  *   after boot) and then writes the boot log out, so a dump waits for that.
+ * - A writer that is no log backend cannot be paused, and its bytes would land
+ *   among the bands: the Bluetooth monitor (BT_DEBUG_MONITOR_UART) sends every
+ *   HCI packet with uart_poll_out(), and minimal logging (LOG_MODE_MINIMAL)
+ *   prints every line with printk(). The build refuses both on a CDC ACM port
+ *   (asserted below).
  */
 
 #include <limits.h>
@@ -79,6 +96,37 @@ LOG_MODULE_REGISTER(beacon_screen_dump, LOG_LEVEL_INF);
 
 BUILD_ASSERT(!IS_ENABLED(CONFIG_LV_Z_FLUSH_THREAD),
              "the screen dump reads a band after its flush returns: no flush thread");
+BUILD_ASSERT(IS_ENABLED(CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED),
+             "the screen dump holds the display work queue, and on the system work queue no key is "
+             "scanned meanwhile: set CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y (screen_dump.c)");
+
+/* Who else can be on the port; the header says what each does to a dump.
+ * Zephyr finds each one's UART through a chosen node, and the xiao_ble board
+ * points them all at its one CDC ACM port (Zephyr's
+ * boards/common/usb/cdc_acm_serial.dtsi). 0 when nothing is chosen. */
+#define ON_CDC_ACM(chosen) DT_NODE_HAS_COMPAT(DT_CHOSEN(chosen), zephyr_cdc_acm_uart)
+/* The port that Zephyr's monitor.c takes. */
+#define BT_MONITOR_ON_CDC_ACM                                                            \
+    (DT_HAS_CHOSEN(zephyr_bt_mon_uart) ? ON_CDC_ACM(zephyr_bt_mon_uart)                  \
+                                       : ON_CDC_ACM(zephyr_console))
+#define ASSERT_NOT_ON_PORT(shared, remedy)                                               \
+    BUILD_ASSERT(!(shared), "the screen dump needs its CDC ACM port to itself: " remedy  \
+                            ", or set CONFIG_BEACON_SCREEN_DUMP=n (screen_dump.c)")
+
+ASSERT_NOT_ON_PORT(IS_ENABLED(CONFIG_SHELL_BACKEND_SERIAL) && ON_CDC_ACM(zephyr_shell_uart),
+                   "point the serial shell (chosen zephyr,shell-uart) at another UART");
+ASSERT_NOT_ON_PORT(IS_ENABLED(CONFIG_UART_MCUMGR) && ON_CDC_ACM(zephyr_uart_mcumgr),
+                   "point mcumgr (chosen zephyr,uart-mcumgr) at another UART");
+ASSERT_NOT_ON_PORT(IS_ENABLED(CONFIG_CONSOLE_HANDLER) && ON_CDC_ACM(zephyr_console),
+                   "point the console, whose input is on (CONFIG_CONSOLE_HANDLER; chosen "
+                   "zephyr,console), at another UART");
+ASSERT_NOT_ON_PORT(IS_ENABLED(CONFIG_BT_DEBUG_MONITOR_UART) && BT_MONITOR_ON_CDC_ACM,
+                   "point the Bluetooth monitor (chosen zephyr,bt-mon-uart) at another UART or "
+                   "use CONFIG_BT_DEBUG_MONITOR_RTT");
+ASSERT_NOT_ON_PORT(IS_ENABLED(CONFIG_LOG_MODE_MINIMAL) && IS_ENABLED(CONFIG_UART_CONSOLE) &&
+                       ON_CDC_ACM(zephyr_console),
+                   "take another log mode than CONFIG_LOG_MODE_MINIMAL, which has no backend to "
+                   "pause");
 
 #define DUMP_VERSION 1
 #define FORMAT_RGB565_HIGH_FIRST 1
@@ -113,7 +161,8 @@ static const uint8_t tag_band[TAG_LEN] = {0xA5, 'B', 'N', 'D'};
 static const uint8_t tag_end[TAG_LEN] = {0xA5, 'E', 'N', 'D'};
 static const uint8_t tag_error[TAG_LEN] = {0xA5, 'E', 'R', 'R'};
 
-/* Set by the request on the USB work queue, cleared when the dump ends. */
+/* Set by the request, on the nRF USBD driver's work queue (thread usbd_workq);
+ * cleared when the dump ends. */
 static atomic_t busy;
 static const struct device *port;
 
@@ -125,9 +174,7 @@ static uint16_t bands;
 static uint32_t crc;
 static uint32_t sent;
 static int64_t start_ms;
-#if IS_ENABLED(CONFIG_LOG)
 static uint32_t paused_backends;
-#endif
 
 /* Queues data for the host, between transfers only (the header says why).
  * False once the host has stopped reading: nothing more goes out in this
@@ -161,7 +208,10 @@ static bool send_record(const uint8_t tag[TAG_LEN], const uint8_t *fields, size_
 }
 
 static void pause_logs(void) {
-#if IS_ENABLED(CONFIG_LOG)
+    if (!IS_ENABLED(CONFIG_LOG)) {
+        return;
+    }
+
     const int count = MIN(log_backend_count_get(), 32);
 
     paused_backends = 0;
@@ -173,17 +223,20 @@ static void pause_logs(void) {
             paused_backends |= BIT(i);
         }
     }
+/* Both functions are log_core.c's, linked only with logging, hence the #if. */
 #if IS_ENABLED(CONFIG_LOG_MODE_DEFERRED)
     log_thread_trigger();
     for (int ms = 0; ms < LOG_SETTLE_MS && log_buffered_cnt() > 0; ms++) {
         k_msleep(1);
     }
 #endif
-#endif
 }
 
 static void resume_logs(void) {
-#if IS_ENABLED(CONFIG_LOG)
+    if (!IS_ENABLED(CONFIG_LOG)) {
+        return;
+    }
+
     const int count = MIN(log_backend_count_get(), 32);
 
     for (int i = 0; i < count; i++) {
@@ -194,13 +247,15 @@ static void resume_logs(void) {
         }
     }
     paused_backends = 0;
-#endif
 }
 
 /* Whether the log thread has started: it activates the autostart backends
  * first thing. */
 static bool logs_started(void) {
-#if IS_ENABLED(CONFIG_LOG)
+    if (!IS_ENABLED(CONFIG_LOG)) {
+        return true;
+    }
+
     for (int i = 0; i < log_backend_count_get(); i++) {
         const struct log_backend *backend = log_backend_get(i);
 
@@ -208,7 +263,6 @@ static bool logs_started(void) {
             return false;
         }
     }
-#endif
     return true;
 }
 

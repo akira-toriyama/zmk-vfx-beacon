@@ -14,7 +14,8 @@
 
 #define BEACON_SCREEN_DUMP_BAUD 2400
 
-/* Called on the USB device work queue inside the SET_LINE_CODING data stage,
- * so it only hands the dump to ZMK's display work queue; a request while a
- * dump runs is dropped. dev is the port that asked, and gets the dump. */
+/* Called on the nRF USBD driver's work queue (thread usbd_workq) inside the
+ * SET_LINE_CODING data stage, so it only hands the dump to ZMK's display work
+ * queue; a request while a dump runs is dropped. dev is the port that asked,
+ * and gets the dump. */
 void beacon_screen_dump_request(const struct device *dev);
