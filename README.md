@@ -92,10 +92,10 @@ per-key LEDs, is the lantern.
      Compat`), the template's own `nice_nano` included.
 
    The module's `revision` is a commit of this repository's `main`, which this
-   page describes, and not the release v0.1.0. The status payload of v0.1.0
-   has another layout, so neither of its ends works with one built from a
-   later commit. Its broadcaster builds on a split's central only, and it has
-   no `CONFIG_BEACON_OWN_BATTERY_*`, `CONFIG_BEACON_SPRITE_RECEIVE` or
+   page describes, and not the release v0.1.0. That release sends and reads
+   another layout of the status payload, so neither of its ends works with one
+   built from `main`. Its broadcaster builds on a split's central only, and it
+   has no `CONFIG_BEACON_OWN_BATTERY_*`, `CONFIG_BEACON_SPRITE_RECEIVE` or
    `CONFIG_BEACON_SCREEN_OFF_AFTER_S`, so a conf that sets one of them fails
    the build. Build both ends from one commit: they share the payload's layout
    (The status advertisement, below), and the Prospector Dongle shows no data
