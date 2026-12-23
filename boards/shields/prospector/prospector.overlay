@@ -6,13 +6,15 @@
  * SPDX-License-Identifier: MIT
  *
  * Prospector on a Seeed XIAO nRF52840: pin mapping and panel parameters from
- * prospector-zmk-module v2.2.3 boards/shields/prospector_scanner/
+ * t-ogura/prospector-zmk-module v2.2.3 boards/shields/prospector_scanner/
  * prospector_scanner.overlay, without the I2C bus (the touch controller is
  * unwired on the beekeeb pre-soldered unit and it has no ambient light sensor)
  * and without a shield-level CDC ACM node: the xiao_ble board already defines
  * board_cdc_acm_uart, and every okay zephyr,cdc-acm-uart instance becomes one
- * more USB serial port. Keep one: canon's scripts/dongle.py opens a device's
- * first port, and two ports broke canon's earlier flash script (canon #219).
+ * more USB serial port, the node of ZMK's zmk-usb-logging snippet included.
+ * Keep one: a host finds the device by its product string (README, The serial
+ * port), which every port of the device carries, and the snippet moves the log
+ * to its own port, where a host that opens the device's first port misses it.
  */
 
 / {
@@ -23,7 +25,9 @@
         zephyr,console = &board_cdc_acm_uart;
     };
 
-    /* ZMK requires a kscan; the device has no keys. D2 is unconnected. */
+    /* ZMK requires a kscan; the device has no keys, and the keymap binds
+     * &none. D2 is free on the beekeeb unit. On carrefinho's wiring it is the
+     * interrupt line of the APDS9960, which nothing here enables. */
     kscan0: kscan {
         compatible = "zmk,kscan-gpio-direct";
         wakeup-source;
@@ -146,7 +150,10 @@
  * README, Limits). Above 0xdffff the UF2 bootloader stages its self-update
  * (0xe0000-0xe9fff) and keeps its reserve; the storage partition at 0xec000
  * is untouched. A UF2 flash leaves the room alone: the bootloader writes only
- * the pages an image carries. */
+ * the pages an image carries. With the receiver off
+ * (CONFIG_BEACON_SPRITE_RECEIVE=n) a consumer's overlay may give the room back
+ * to the code partition, which then ends at 0xe0000; an image that reaches
+ * past 0x80000 overwrites the pack the room held. */
 &code_partition {
     reg = <0x00027000 0x00059000>;
 };

@@ -66,15 +66,19 @@ config BEACON_BOOTLOADER_ON_1200_BAUD
     select RETENTION_BOOT_MODE
     select CDC_ACM_DTE_RATE_CALLBACK_SUPPORT
     help
-      When the host sets any CDC ACM port of the device to 1200 baud (for
-      example "stty -f /dev/cu.usbmodemXXXX 1200" on macOS), set the retained
-      boot mode to bootloader and warm-reboot 250 ms later, so the UF2
-      bootloader mounts its drive without a reset double-tap. The delay lets
-      the host's control transfer complete before the device resets.
+      When the host changes any CDC ACM port of the device to 1200 baud from
+      another rate ("stty -f <port> 1200" on macOS; on Linux "stty -F <port>
+      1200", not tried), set the retained boot mode to bootloader and
+      warm-reboot 250 ms later, so the UF2 bootloader mounts its drive
+      without a reset double-tap. The delay lets the host's control transfer
+      complete before the device resets. The class driver reports a change
+      of rate only, so a port already at 1200 takes another rate first.
 
       Any program that sets the port to 1200 baud, a serial monitor included,
       reboots the device. The prospector shield turns this on by default
       because the unit has no key for &bootloader and no touch input.
+      BEACON_SCREEN_DUMP takes 2400 baud from this option's rate callback, so
+      turning this off turns the screen dump off too.
 
       The boot mode needs the board's retention support (RETENTION, a
       zephyr,boot-mode retention area; ZMK's xiao_ble board has both). It is
@@ -87,10 +91,10 @@ config BEACON_SCREEN_DUMP
     select UART_INTERRUPT_DRIVEN
     select CRC
     help
-      When the host sets the CDC ACM port to 2400 baud, render the whole
-      screen once more and send it over that port as RGB565 bands closed by
-      a CRC-32 (the format: src/screen_dump.c), for a host to turn into a
-      picture (README, The serial port).
+      When the host changes the CDC ACM port to 2400 baud from another rate,
+      render the whole screen once more and send it over that port as RGB565
+      bands closed by a CRC-32 (the format: src/screen_dump.c), for a host to
+      turn into a picture (README, The serial port).
       The screen stands still while the bands go out, and a logging image
       drops the log lines of that time: the dump has the port to itself.
 
@@ -104,21 +108,26 @@ config BEACON_SPRITE_GIF
     depends on BEACON_SCREEN
     help
       Absolute path of a GIF (any that a browser plays, up to 255 colours in
-      all). The build converts it into a sprite pack (tools/sprite_pack.py,
+      all), the sprite's front view. An embedded pack has no back view: only
+      a pack received over BLE can bring one (BEACON_SPRITE_RECEIVE). The
+      build converts the GIF into a sprite pack (tools/sprite_pack.py,
       docs/sprite-pack.md), embeds that in the image, and the status screen
-      plays it above the HP bar, scaled to fill the space between the panel's
-      top edge and the bar: at SPEED_PCT of its own tempo (src/sprite.c)
-      while nobody types, and stepped by the key presses the keyboard's
-      broadcaster counts while it is typed on (src/sprite.c). Empty: no
-      embedded sprite, which is what CI and the release build; with
-      BEACON_SPRITE_RECEIVE the screen then shows the pack received last, or
-      no sprite until one arrives.
+      plays it above the HP bar, scaled to the largest size of its
+      proportions that fits the space between the panel's top edge and the
+      bar: at three quarters of its own tempo while nobody types, and stepped
+      by the key presses the keyboard's broadcaster counts while it is typed
+      on (src/sprite.c). Empty: no embedded sprite, which is what CI and the
+      release build; with BEACON_SPRITE_RECEIVE the screen then shows the
+      pack received last, or no sprite until one arrives.
 
-      The build fails when the GIF does not fit that space at 1x
+      The build fails when the box that the GIF's pictures ink together, its
+      transparent margin cut off, does not fit that space at 1x
       (src/prospector_screen.c), or when the player's share of the LVGL
       pool, kept for the whole run (two bytes a pixel at 8 bits a pixel, one
       at 4), does not fit CONFIG_LV_Z_MEM_POOL_SIZE next to the screen
-      (CMakeLists.txt; the prospector shield's default grows with a sprite).
+      (CMakeLists.txt; the prospector shield's default is 64 KiB with
+      BEACON_SPRITE, which an embedded GIF or the receiver sets, and 48 KiB
+      without).
       Local builds: scripts/build.sh --sprite <gif> [--sprite-name <text>].
 
 config BEACON_SPRITE_EMBEDDED
@@ -146,9 +155,13 @@ config BEACON_SPRITE_RECEIVE
       boot plays it again when it is whole (src/ble_receiver.c, its header
       is the protocol). No pairing and no encryption: anyone in range
       can connect, write the room and read the report, which gives the name
-      of the sprite playing, where it came from, and the last transfer since
-      boot with the pack's size; nothing else. On by default for the
-      prospector shield; a consumer's prospector.conf turns it off with =n.
+      of the sprite playing, where it came from, the last transfer since
+      boot with the pack's size, and the reading connection's interval and
+      supervision timeout; nothing else. On by default for the prospector
+      shield; a consumer's prospector.conf turns it off with =n. Off, the
+      room is not read: a pack in it stays in flash and does not play, and
+      an image without BEACON_SPRITE_GIF has no sprite and no name row
+      (BEACON_SPRITE, BEACON_HP_BAR_NAME_ROW).
 
       Costs on the nRF52840 against the observer-only build:
       about 80 KB of flash and 40 KB of RAM, 16 KB of it the LVGL pool a
@@ -218,14 +231,13 @@ config BEACON_STATUS_BROADCAST
       a split, or a split's central: a dongle, or the half that is the
       central), advertise the status payload (the batteries,
       BEACON_OWN_BATTERY, a count of key presses and the modifiers held;
-      src/status_payload.h) as
-      manufacturer data in a legacy, non-connectable, non-scannable
-      advertising set next to ZMK's own connectable one, refreshed every
-      BEACON_PAYLOAD_INTERVAL_MS (src/status_payload.h) and right after a
-      key press. The Prospector Dongle's observer (BEACON_SCREEN) reads it,
-      and so can anyone in range: the payload is plaintext, and it tells how
-      much is typed in each interval and which modifiers are held, never
-      which keys (README, "The status advertisement").
+      src/status_payload.h) as manufacturer data in a legacy,
+      non-connectable, non-scannable advertising set next to ZMK's own
+      connectable one, refreshed every 200 ms and right after a key press.
+      The Prospector Dongle's observer (BEACON_SCREEN) reads it, and so can
+      anyone in range: the payload is plaintext, and it tells how much is
+      typed in each 200 ms and which modifiers are held, never which keys
+      (README, "The status advertisement").
 
       The consumer's config must also set CONFIG_BT_EXT_ADV_MAX_ADV_SET=2:
       with BT_EXT_ADV the host takes ZMK's legacy advertising from the same
@@ -243,11 +255,12 @@ config BEACON_STATUS_BROADCAST
       CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING=y as well: the
       broadcaster reads ZMK's peripheral battery events, which a central
       raises only with it (off by ZMK's default); without it their bytes
-      stay 0, and a dongle's Prospector Dongle shows --/100. Neither
-      selected nor asserted: the key presses and the modifiers work without
-      it, and on stock ZMK the option carries an unchecked write at the
-      disconnect of a Bluetooth host (zmk#3522, its fix zmk#3556 open), which
-      a central that takes such hosts may choose to avoid.
+      stay 0, and behind a dongle, which sends none of its own, the screen
+      shows --/100. Neither selected nor asserted: the key presses and the
+      modifiers work without it, and on stock ZMK the option carries an
+      unchecked write at the disconnect of a Bluetooth host (zmk#3522, its
+      fix zmk#3556 open), which a central that takes such hosts may choose
+      to avoid.
 
 choice BEACON_OWN_BATTERY
     prompt "The battery byte that carries this device's own battery"
