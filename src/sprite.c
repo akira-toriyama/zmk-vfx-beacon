@@ -7,14 +7,14 @@
  * CONFIG_BEACON_SPRITE_GIF is converted at build time, CMakeLists.txt, and the
  * receiver brings others into the sprite room, ble_receiver.c), decoded
  * picture by picture into a packed canvas and drawn by blit() straight into
- * the display buffer, scaled by nearest neighbour to fill its box. An own
- * player and an own draw rather than lv_gif and lv_image: the widget
- * invalidates on every frame even when nothing changed, has no tempo control,
- * and its software transform cost about 70 of the 105 ms a render took
- * (hardware 2026-09-27/28); and an own format rather than the GIF
+ * the display buffer, scaled by nearest neighbour to the largest size of its
+ * proportions that fits its box. An own player and an own draw rather than
+ * lv_gif and lv_image: the widget invalidates on every frame even when nothing
+ * changed, has no tempo control, and its software transform cost about 70 of
+ * the 105 ms a render took; and an own format rather than the GIF
  * (docs/sprite-pack.md): no decode to move between frames, the repeated
- * pictures stored once, and 2 bytes a pixel of the pool instead of 5 plus a
- * 16 KiB LZW cache.
+ * pictures stored once, and at most 2 bytes a pixel of the pool (about 1 at
+ * 4 bits a pixel) instead of 5 plus a 16 KiB LZW cache.
  *
  * - The pack is memory that stays readable and unchanged while shown: the
  *   embedded array, or the room's flash until the receiver erases it (it
@@ -27,28 +27,33 @@
  *   the decoded picture 0, the dictionary every other picture inflates
  *   against. The front animation plays while no modifier is held on the
  *   keyboard and the back one, when the file has it, while one is
- *   (status_observer.h modifiers, which the keyboard confirms as held so a
- *   thumb's mod-tap never flips it; sprite_clock_side()). A switch
- *   decodes the other animation's dictionary and starts it from its first
- *   frame, the frames still queued dropped. Both are drawn at one scale, the
- *   largest at which the larger fills its box (fit()), so a switch changes
- *   the drawing's size, not its pixels'. The pack's name goes to the HP bar
- *   (hp_bar.h).
+ *   (status_observer.h modifiers: only those the keyboard confirmed as held;
+ *   sprite_clock_side()). A switch decodes the other animation's dictionary
+ *   and starts it from its first frame, the frames still queued dropped. Both
+ *   are drawn at one scale, the largest at which both fit the box
+ *   (set_scale()), so a switch changes the drawing's size, not its pixels'.
+ *   The pack's name goes to the HP bar (hp_bar.h).
  * - The sprite's object and timer exist while a pack is open: a build
  *   without an embedded pack shows nothing until one is received.
  * - Every frame names a picture, so the player never decodes to move: every
  *   TICK_MS the clock (sprite_clock.c) moves the frame index, by the tempo or
  *   by the key presses, and the player decodes once, the frame that is due
- *   now, when its picture is not the canvas's. The box is invalidated once
- *   when the picture changed. LV_EVENT_RENDER_READY clears render_pending, on
- *   which the presses' frames wait.
- * - Screen off (screen_off.h): while the screen is dark nothing is decoded.
+ *   now, when its picture is not the canvas's. The sprite's object is
+ *   invalidated once when the picture changed. LV_EVENT_RENDER_READY clears
+ *   render_pending, on which the presses' frames wait.
+ * - Screen off (screen_off.h): while the screen is dark the tempo and the key
+ *   presses decode nothing (sprite_clock.c). A switch to the other side and a
+ *   new pack still decode, so the dark screen holds what it shows once lit,
+ *   and a screen dump draws it.
  * - Drawing: blit() runs on LV_EVENT_DRAW_MAIN of a plain, transparent object
- *   and writes RGB565 into the layer's buffer for the clip area, under the
- *   same three conditions as before: no LVGL OS (asserted), the sprite is the
- *   screen's first child, and the screen renders through no layer. A pixel's
- *   value indexes lut (RGB565, built from the palette); 0 is skipped and
- *   shows the screen's black.
+ *   and writes RGB565 into the layer's buffer for the clip area. It relies on
+ *   the screen's fill having landed there, which takes three conditions: no
+ *   LVGL OS (asserted), the sprite is the screen's first child, and the screen
+ *   renders through no layer. The layer's format follows the panel's pixel
+ *   format (Zephyr's lvgl_display.c), which the build cannot check: it asserts
+ *   LV_COLOR_DEPTH_16, and blit() draws nothing into a layer that is not
+ *   RGB565. A pixel's value indexes lut (RGB565, built from the palette); 0 is
+ *   skipped and shows the screen's black.
  * - Frozen (beacon_sprite_freeze(), the receiver about to erase the room):
  *   the canvas stays as it is and nothing is decoded until the next
  *   beacon_sprite_show().
@@ -85,7 +90,16 @@
 LOG_MODULE_REGISTER(beacon_sprite, LOG_LEVEL_INF);
 
 BUILD_ASSERT(LV_USE_OS == LV_OS_NONE,
-             "blit() writes into the layer buffer directly; with an OS the screen's fill could land later");
+             "blit() writes into the layer buffer directly; with an OS the fill of the screen could "
+             "land later (sprite.c)");
+BUILD_ASSERT(IS_ENABLED(CONFIG_LV_COLOR_DEPTH_16),
+             "the sprite is drawn as RGB565 only: set CONFIG_LV_COLOR_DEPTH_16=y (sprite.c)");
+/* open_file() checks a pack against CONFIG_LV_Z_MEM_POOL_SIZE. On the C
+ * library's heap that is the size of no pool: a shield's default stays in it,
+ * and a conf line's value does not. */
+BUILD_ASSERT(IS_ENABLED(CONFIG_LV_Z_MEM_POOL_SYS_HEAP),
+             "the sprite player checks its canvas against the size of the LVGL pool: set "
+             "CONFIG_LV_Z_MEM_POOL_SYS_HEAP=y (sprite.c)");
 
 #define TICK_MS 10
 #define LOG_PERIOD_MS 60000
@@ -104,7 +118,7 @@ static struct {
     uint8_t side;
     uint8_t sides;
     /* The scale every animation of the file is drawn at, as a fraction
-     * (fit()); at least 1, as the box holds each canvas at 1x. */
+     * (set_scale()); at least 1, as the box holds each canvas at 1x. */
     int32_t scale_num;
     int32_t scale_den;
     /* One pool block: the canvas, then the dictionary, `buffer` bytes each. */
@@ -472,7 +486,7 @@ static const char *open_file(const uint8_t *file, size_t avail, uint8_t side) {
     return NULL;
 }
 
-/* The scale at which animation a fills the box, as a fraction. */
+/* The largest scale at which animation a fits the box, as a fraction. */
 static void box_scale(const struct sprite_pack_anim *a, int32_t *num, int32_t *den) {
     const int32_t box_w = lv_area_get_width(&sprite.box);
     const int32_t box_h = lv_area_get_height(&sprite.box);
@@ -486,9 +500,9 @@ static void box_scale(const struct sprite_pack_anim *a, int32_t *num, int32_t *d
     }
 }
 
-/* The smallest box_scale() over the file's animations: the one at which the
- * larger fills the box, which every other then fits at. The box holds each
- * canvas at 1x (open_file()), so the scale is at least 1. */
+/* The smallest box_scale() over the file's animations: the largest scale at
+ * which every one of them fits the box. The box holds each canvas at 1x
+ * (open_file()), so the scale is at least 1. */
 static void set_scale(void) {
     sprite.scale_num = 1;
     sprite.scale_den = 1;

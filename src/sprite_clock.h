@@ -16,7 +16,8 @@
 #include "sprite_pack.h"
 #include "status_observer.h"
 
-/* Tempo while nobody types, in percent of the GIF's own: the user's pick. */
+/* Tempo while nobody types, in percent of the GIF's own: chosen by eye on the
+ * panel. */
 #define SPRITE_CLOCK_SPEED_PCT 75
 
 struct sprite_clock {

@@ -7,10 +7,11 @@
  * CONFIG_BEACON_SCREEN_OFF_AFTER_S the backlight fades out over FADE_MS and
  * the panel is blanked; the next key press lights the screen within a tick of
  * its payload (longer only behind a screen dump, which holds the display work
- * queue for its length). A key press is what the observer counts (status_observer.h key_ms: any key,
- * either half's on a split, and nothing else, so a pointing device does not
- * keep the screen lit). key_ms is 0 until the first press, so until then the time since boot
- * counts: a device that hears no keyboard goes dark too.
+ * queue for its length). A key press is what the observer counts
+ * (status_observer.h key_ms: any key, either half's on a split, and nothing
+ * else, so a pointing device does not keep the screen lit). key_ms is 0 until
+ * the first press, so until then the time since boot counts: a device that
+ * hears no keyboard goes dark too.
  *
  * - Not ZMK's blank-on-idle (CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE, zmk
  *   app/src/display/main.c): ZMK's activity state returns to active only on
@@ -24,7 +25,8 @@
  *   ST7789V's DISPOFF; the driver sends a write the same either way, and
  *   Zephyr's display sample likewise draws before display_blanking_off()), so
  *   the screen is right from the moment it lights and a screen dump of a dark
- *   screen shows what it would show. Only the sprite stands still (sprite.c).
+ *   screen shows what it would show. Only the sprite's tempo stands still
+ *   (sprite.c).
  * - Off: backlight 0, then blanking on. On: blanking off, then the backlight.
  *   Neither transition lights a blanked panel. The backlight alone makes it
  *   dark.
