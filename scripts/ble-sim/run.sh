@@ -20,7 +20,8 @@
 # When a change of the snapshot is right, copy the new one from the workspace:
 # zmk/app/build/tests/ble/beacon/filtered_output.log. The four devices' whole
 # output is output.log beside it, a line's d_NN being the device: 0 the
-# central, 2 the host, 3 the peripheral, 4 the observer.
+# central, 2 the host, 3 the peripheral, 4 the observer. A red run in CI keeps
+# both files in its artifact ble-sim-output.
 #
 # Exit code: 0 the snapshot matched, 1 it did not or an image did not build,
 # 2 a wrong argument.

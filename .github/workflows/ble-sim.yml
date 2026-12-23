@@ -14,6 +14,7 @@ on:
       - "Kconfig"
       - "CMakeLists.txt"
       - "zephyr/module.yml"
+      - "config/west.yml"
       - "scripts/ble-sim/**"
       - ".github/workflows/ble-sim.yml"
   pull_request:
