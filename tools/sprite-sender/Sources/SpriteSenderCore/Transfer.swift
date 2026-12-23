@@ -6,9 +6,6 @@ import Foundation
 /// sends nothing until the response), END.
 public enum Transfer {
     public static let page = 4096
-    /// A COMMIT's bytes must be a multiple of the flash write block; a chunk
-    /// that is one keeps every page boundary aligned without a split write.
-    public static let writeBlock = 4
 
     public static func begin(length: Int) -> [UInt8] {
         let n = UInt32(length)
@@ -25,13 +22,14 @@ public enum Transfer {
     }
 
     /// The writes and commits for a pack of `count` bytes with writes of at
-    /// most `chunk` bytes (what CoreBluetooth allows without response, cut to
-    /// a multiple of the write block): a write never crosses a page, and a
-    /// COMMIT follows every full page but the last partial or full one, which
-    /// END commits.
+    /// most `chunk` bytes (what CoreBluetooth allows without response): a write
+    /// never crosses a page, and a COMMIT follows every full page but the last
+    /// partial or full one, which END commits. The device takes a COMMIT of a
+    /// page at most and of a multiple of 4 bytes, its flash write block: a full
+    /// page is both, whatever the chunk.
     public static func plan(count: Int, chunk: Int) -> [Step] {
-        guard count > 0, chunk >= writeBlock else { return [] }
-        let chunk = min(chunk - chunk % writeBlock, page)
+        guard count > 0, chunk > 0 else { return [] }
+        let chunk = min(chunk, page)
         var steps: [Step] = []
         var offset = 0
         while offset < count {

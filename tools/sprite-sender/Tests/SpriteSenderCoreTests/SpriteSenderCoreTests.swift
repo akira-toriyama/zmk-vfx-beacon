@@ -246,7 +246,7 @@ final class TransferTests: XCTestCase {
     /// The device's side: one page buffer, filled by the data writes, written
     /// by COMMIT (a full page, a multiple of the write block) and by END.
     func testPlanFillsTheDevicePageExactly() {
-        for (count, chunk) in [(10_000, 509), (123_456, 182), (4096, 20), (1, 4), (8193, 4096)] {
+        for (count, chunk) in [(10_000, 509), (123_456, 182), (4096, 20), (1, 4), (8193, 4096), (4097, 3), (5000, Int.max)] {
             var fill = 0, offset = 0, commits = 0
             for step in Transfer.plan(count: count, chunk: chunk) {
                 switch step {
@@ -267,5 +267,6 @@ final class TransferTests: XCTestCase {
             XCTAssertGreaterThan(fill, 0)
         }
         XCTAssertEqual(Transfer.plan(count: 0, chunk: 512), [])
+        XCTAssertEqual(Transfer.plan(count: 512, chunk: 0), [])
     }
 }
