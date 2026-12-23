@@ -253,6 +253,12 @@ class SpriteFetchTest(unittest.TestCase):
                 self.assertNotIn(out, err)
                 self.assertEqual(os.listdir(out), [name], "no fragment and no other .part")
 
+    def test_a_move_that_fails_leaves_no_earlier_fragment(self):
+        os.mkdir(os.path.join(self.out.name, "sprite.gif"))  # refuses the move over it
+        open(os.path.join(self.out.name, "sprite.conf"), "w").close()
+        self.assertEqual(self.run_tool("--number", "1", "--name", "X")[0], 2)
+        self.assertEqual(os.listdir(self.out.name), ["sprite.gif"])
+
     def test_another_repository_needs_its_ref(self):
         for what in ("sprites", "names"):
             code, _, err = self.run_tool("--number", "1", "--lang", "en", "--%s-repo" % what, "Other/mirror")
