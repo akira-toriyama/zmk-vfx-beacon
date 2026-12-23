@@ -29,9 +29,10 @@
  *   (status_observer.h modifiers, which the keyboard confirms as held so a
  *   thumb's mod-tap never flips it; sprite_clock_side()). A switch
  *   decodes the other animation's dictionary and starts it from its first
- *   frame. Both are drawn at one scale, the largest at which the larger
- *   fills its box (fit()), so a switch changes the drawing's size, not its
- *   pixels'. The pack's name goes to the HP bar (hp_bar.h).
+ *   frame, the frames still queued dropped. Both are drawn at one scale, the
+ *   largest at which the larger fills its box (fit()), so a switch changes
+ *   the drawing's size, not its pixels'. The pack's name goes to the HP bar
+ *   (hp_bar.h).
  * - The sprite's object and timer exist while a pack is open: a build
  *   without an embedded pack shows nothing until one is received, and
  *   malformed data removes the sprite until the next pack.
@@ -531,7 +532,7 @@ static void attach(void) {
 /* The open animation from its first frame, the one set_side() left in the
  * canvas, the tempo from now. */
 static void retime(void) {
-    sprite_clock_start(&sprite.clock, lv_tick_get());
+    sprite.dropped += sprite_clock_start(&sprite.clock, lv_tick_get());
     sprite.shown = sprite.picture;
     sprite.render_pending = true;
     lv_obj_invalidate(sprite.obj);

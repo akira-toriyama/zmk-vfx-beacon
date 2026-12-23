@@ -5,7 +5,9 @@
  *
  * Animations played through src/sprite_clock.c while keys are pressed, and
  * what comes of them: each picture that the sprite changes to, with its time,
- * and the counts of the log line (presses, key steps, frames dropped).
+ * and the counts of the log line (presses, key steps, frames dropped). In
+ * every sequence each frame that a press queued is stepped, dropped or queued
+ * still.
  *
  * It stands in for sprite.c with a clock of its own: a tick every 10 ms, a
  * canvas that holds one picture, and a display that takes render_ms to draw
@@ -24,6 +26,7 @@
 #define RENDER_MS 40
 #define UPTIME 100000 /* at 0 ms */
 #define EARLIER 5     /* key presses before the sequence */
+#define PER_PRESS 8   /* frames that a key press queues */
 
 struct frame {
     uint16_t picture;
@@ -86,7 +89,7 @@ static void tick(void) {
 
     if (side != sim.side) {
         sim.side = side;
-        sprite_clock_start(&sim.clock, sim.start + (uint32_t)sim.now);
+        sim.counts.dropped += sprite_clock_start(&sim.clock, sim.start + (uint32_t)sim.now);
         draw(picture_of(0));
         return;
     }
@@ -211,7 +214,8 @@ static void check(int end, struct counts counts, const struct shown *want, size_
 
     until(end + 1);
     same = sim.shows == n && sim.counts.presses == counts.presses &&
-           sim.counts.stepped == counts.stepped && sim.counts.dropped == counts.dropped;
+           sim.counts.stepped == counts.stepped && sim.counts.dropped == counts.dropped &&
+           counts.presses * PER_PRESS == counts.stepped + counts.dropped + sim.clock.frames_due;
     for (size_t i = 0; same && i < n; i++) {
         same = sim.shown[i].at == want[i].at && sim.shown[i].side == want[i].side &&
                sim.shown[i].frame == want[i].frame;
@@ -336,13 +340,15 @@ static void presses(void) {
     press_late(200, 1, 200);
     SHOWS(300, 1, 0, 8, {140, 0, 1}, {270, 0, 2});
 
-    /* Today each frame of a step is held against the canvas, not against the
-     * frame before it: the first step here is the three frames of picture 1,
-     * where three pictures were meant. */
-    begin("two presses in one payload: a step of several frames counts a repeated picture");
+    begin("two presses in one payload: three frames of a step are three pictures");
     ANIMATION({0, 10}, {1, 10}, {1, 10}, {1, 10}, {2, 10}, {3, 10});
     press(100, 2);
-    SHOWS(300, 2, 10, 6, {100, 0, 3}, {140, 0, 0}, {180, 0, 2}, {220, 0, 4}, {260, 0, 5});
+    SHOWS(300, 2, 10, 6, {100, 0, 5}, {140, 0, 4}, {180, 0, 0}, {220, 0, 1}, {260, 0, 4});
+
+    begin("two presses in one payload: a step that ends on the shown picture draws nothing");
+    ANIMATION({0, 10}, {1, 10}, {2, 10});
+    press(100, 2);
+    SHOWS(300, 2, 12, 4, {120, 0, 2}, {160, 0, 0}, {200, 0, 1}, {240, 0, 2}, {280, 0, 0});
 }
 
 static void screen_off(void) {
@@ -393,15 +399,13 @@ static void side(void) {
     hold(100, 0x02);
     SHOWS(300, 0, 0, 0, {270, 0, 1});
 
-    /* Today the six frames that the switch takes out of the queue are neither
-     * steps nor dropped. */
     begin("a modifier: it empties the queue, and the press that came with it steps after it");
     add_distinct(12, 10);
     add_distinct(20, 10);
     press(100, 1);
     press(150, 1);
     hold(150, 0x02);
-    SHOWS(400, 2, 6, 4, {100, 0, 1}, {140, 0, 2}, {150, 1, 0}, {190, 1, 1}, {230, 1, 2},
+    SHOWS(400, 2, 6, 10, {100, 0, 1}, {140, 0, 2}, {150, 1, 0}, {190, 1, 1}, {230, 1, 2},
           {270, 1, 3}, {310, 1, 4});
 }
 
