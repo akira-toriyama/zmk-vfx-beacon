@@ -9,17 +9,18 @@
 #   ./scripts/build.sh <board>:<shield>   # a pair that build.yaml does not list
 #   ./scripts/build.sh --logging
 #   ./scripts/build.sh --sprite <gif> --sprite-name <text>
+#   ./scripts/build.sh --sprite-conf <dir>/sprite.conf
 #   ./scripts/build.sh prospector --kconfig CONFIG_LV_USE_SYSMON=y \
 #     --kconfig CONFIG_LV_USE_PERF_MONITOR=y --tag perf
 #   ./scripts/build.sh --update           # west update first
 #   ./scripts/build.sh --clean            # delete the workspace and exit
 #
-# --logging and --sprite build the prospector shield only: without a target
-# the run takes build.yaml's prospector, and a run that names another target
-# stops (corne_left and reviung41, the broadcaster's checks: their nice!nano
-# has no CDC ACM node for the log, and the sprite is the status screen's,
-# which only the prospector shield turns on). --kconfig, --tag and --update
-# with no target build every image.
+# --logging, --sprite and --sprite-conf build the prospector shield only:
+# without a target the run takes build.yaml's prospector, and a run that names
+# another target stops (corne_left and reviung41, the broadcaster's checks:
+# their nice!nano has no CDC ACM node for the log, and the sprite is the status
+# screen's, which only the prospector shield turns on). --kconfig, --tag and
+# --update with no target build every image.
 #
 # Options (local builds only: CI and releases build the plain image):
 #   --logging         USB CDC logging: CONFIG_ZMK_USB_LOGGING=y, a 4 KiB CDC ring
@@ -40,6 +41,9 @@
 #                     without a double quote, a backslash or "??". It names the
 #                     GIF's subject, so only whether it is ASCII or katakana
 #                     is printed, never its length.
+#   --sprite-conf <file>
+#                     --sprite and --sprite-name, both read from the sprite.conf
+#                     that tools/sprite_fetch.py writes; not with either.
 #   --kconfig CONFIG_NAME=VALUE
 #                     one more Kconfig line, merged after the sprite and logging
 #                     lines. Repeatable; the images carry -kconfig.
@@ -94,7 +98,7 @@
 # Environment: ZMK_WS (the workspace), ZMK_IMAGE (the build image).
 set -euo pipefail
 
-# A relative --sprite path is the caller's.
+# A relative --sprite or --sprite-conf path is the caller's.
 CALLER_DIR="$PWD"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
@@ -110,6 +114,7 @@ FORCE_UPDATE=0
 LOGGING=0
 SPRITE=""
 SPRITE_NAME=""
+SPRITE_CONF=""
 TAG=""
 KCONFIG=()
 SHIELDS=()
@@ -185,11 +190,12 @@ while [ $# -gt 0 ]; do
       ;;
     --update) FORCE_UPDATE=1 ;;
     --logging) LOGGING=1 ;;
-    --sprite | --sprite-name | --kconfig | --tag)
+    --sprite | --sprite-name | --sprite-conf | --kconfig | --tag)
       if [ $# -eq 0 ] || [ -z "$1" ]; then die 2 "$arg needs a value"; fi
       case "$arg" in
         --sprite) SPRITE="$1" ;;
         --sprite-name) SPRITE_NAME="$1" ;;
+        --sprite-conf) SPRITE_CONF="$1" ;;
         --kconfig) KCONFIG+=("$1") ;;
         --tag) TAG="$1" ;;
       esac
@@ -208,17 +214,35 @@ while [ $# -gt 0 ]; do
       esac
       SHIELDS+=("$arg")
       ;;
-    *[!A-Za-z0-9_-]*) die 2 "an argument that is no shield name (not printed; a GIF goes after --sprite)" ;;
+    *[!A-Za-z0-9_-]*) die 2 "an argument that is no shield name (not printed; a GIF goes after --sprite, a sprite.conf after --sprite-conf)" ;;
     *) SHIELDS+=("$arg") ;;
   esac
 done
 
 check_ws
 
+# The value of a quoted CONFIG_ line of the fragment, Kconfig's rule: the last.
+_sprite_conf_value() {
+  LC_ALL=C sed -n "s/^$1=\"\(.*\)\"\$/\1/p" "$SPRITE_CONF" | tail -n 1
+}
+
+# What the messages call the two values: never the path nor the name, since a
+# GIF's file name names its subject.
+GIF_FROM="--sprite"
+NAME_FROM="--sprite-name"
+if [ -n "$SPRITE_CONF" ]; then
+  if [ -n "$SPRITE" ] || [ -n "$SPRITE_NAME" ]; then die 2 "--sprite-conf brings the GIF and the name: not with --sprite or --sprite-name"; fi
+  case "$SPRITE_CONF" in /*) ;; *) SPRITE_CONF="$CALLER_DIR/$SPRITE_CONF" ;; esac
+  if [ ! -f "$SPRITE_CONF" ] || [ ! -r "$SPRITE_CONF" ]; then die 2 "--sprite-conf: no readable file at that path"; fi
+  GIF_FROM="--sprite-conf, CONFIG_BEACON_SPRITE_GIF"
+  NAME_FROM="--sprite-conf, CONFIG_BEACON_SPRITE_NAME"
+  SPRITE="$(_sprite_conf_value CONFIG_BEACON_SPRITE_GIF)"
+  SPRITE_NAME="$(_sprite_conf_value CONFIG_BEACON_SPRITE_NAME)"
+  if [ -z "$SPRITE" ]; then die 2 "$GIF_FROM: no such line with a quoted path in that file"; fi
+fi
 if [ -n "$SPRITE" ]; then
   case "$SPRITE" in /*) ;; *) SPRITE="$CALLER_DIR/$SPRITE" ;; esac
-  # Never the path in a message: a GIF's file name names its subject.
-  if [ ! -f "$SPRITE" ] || [ ! -r "$SPRITE" ]; then die 2 "--sprite: no readable GIF at that path"; fi
+  if [ ! -f "$SPRITE" ] || [ ! -r "$SPRITE" ]; then die 2 "$GIF_FROM: no readable GIF at that path"; fi
 fi
 if [ -n "$SPRITE_NAME" ] && [ -z "$SPRITE" ]; then die 2 "--sprite-name needs --sprite"; fi
 # What Kconfig takes unescaped, the C preprocessor leaves alone (a trigraph
@@ -226,12 +250,12 @@ if [ -n "$SPRITE_NAME" ] && [ -z "$SPRITE" ]; then die 2 "--sprite-name needs --
 # characters the HP bar's fonts draw is the converter's check, in the build
 # (Kconfig help). grep reads lines, so a newline is checked apart; in the C
 # locale [[:cntrl:]] is the control bytes and DEL, UTF-8's bytes pass.
-case "$SPRITE_NAME" in *$'\n'*) die 2 "--sprite-name: one line" ;; esac
+case "$SPRITE_NAME" in *$'\n'*) die 2 "$NAME_FROM: one line" ;; esac
 if printf '%s' "$SPRITE_NAME" | LC_ALL=C grep -Eq '[[:cntrl:]]|["\\]|\?\?'; then
-  die 2 "--sprite-name: no control character, double quote, backslash or \"??\""
+  die 2 "$NAME_FROM: no control character, double quote, backslash or \"??\""
 fi
 SPRITE_NAME_BYTES="$(printf '%s' "$SPRITE_NAME" | LC_ALL=C wc -c | tr -d ' ')"
-if [ "$SPRITE_NAME_BYTES" -gt 15 ]; then die 2 "--sprite-name: 15 bytes of UTF-8 at most"; fi
+if [ "$SPRITE_NAME_BYTES" -gt 15 ]; then die 2 "$NAME_FROM: 15 bytes of UTF-8 at most"; fi
 # An argument without the form can be the GIF's path or the sprite's name: no
 # message prints it, and one names a symbol only after the form's check.
 for kv in ${KCONFIG[@]+"${KCONFIG[@]}"}; do
@@ -245,7 +269,7 @@ for kv in ${KCONFIG[@]+"${KCONFIG[@]}"}; do
   case "$kv" in
     # The run prints each --kconfig line, and must never print these two values.
     CONFIG_BEACON_SPRITE_GIF=* | CONFIG_BEACON_SPRITE_NAME=*)
-      die 2 "--kconfig: $sym goes only through --sprite or --sprite-name"
+      die 2 "--kconfig: $sym goes only through --sprite, --sprite-name or --sprite-conf"
       ;;
     # The sprite needs the status screen (BEACON_SCREEN), which needs ZMK's
     # display, its custom status screen and Bluetooth. Each line here turns one
@@ -299,7 +323,7 @@ fi
 [ ${#TARGETS[@]} -gt 0 ] || die 1 "no build targets (check build.yaml)"
 if [ "$PROSPECTOR_ONLY" -eq 1 ]; then
   for row in "${TARGETS[@]}"; do
-    [ "${row##*	}" = prospector ] || die 2 "--sprite and --logging build the prospector shield only, and this run has another target"
+    [ "${row##*	}" = prospector ] || die 2 "a sprite and --logging build the prospector shield only, and this run has another target"
   done
 fi
 
@@ -353,7 +377,7 @@ rsync -a --delete "$MOD"/config/ "$TOP"/config/
 rm -rf "$WS/sprite" "$WS/kconfig"
 if [ -n "$SPRITE" ]; then
   mkdir -p "$WS/sprite"
-  cp "$SPRITE" "$WS/sprite/sprite.gif" 2>/dev/null || die 1 "--sprite: cannot copy the GIF into the workspace"
+  cp "$SPRITE" "$WS/sprite/sprite.gif" 2>/dev/null || die 1 "$GIF_FROM: cannot copy the GIF into the workspace"
   {
     echo 'CONFIG_BEACON_SPRITE_GIF="/workspace/sprite/sprite.gif"'
     if [ -n "$SPRITE_NAME" ]; then echo "CONFIG_BEACON_SPRITE_NAME=\"$SPRITE_NAME\""; fi
