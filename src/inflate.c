@@ -1,14 +1,48 @@
 /*
  * Copyright (c) 2026 akira-toriyama
  *
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: MIT AND Zlib
  *
- * inflate.h. The inflater follows RFC 1951 the way zlib's contrib/puff does
- * (canonical Huffman decoding a bit at a time, no lookup tables): small, and
- * every write is bounds-checked, so erased or foreign flash decodes to an
- * error, never past the canvas. A picture inflates in 0.4-0.6 ms per 1,000
- * pixels on the nRF52840. Its tables live in one static block: the display
- * work queue is the only caller.
+ * inflate.h. This is an altered version of zlib's contrib/puff/puff.c, not the
+ * original: canonical Huffman decoding a bit at a time, without lookup tables,
+ * for its small size. puff's notice, from its puff.h, follows. Altered here:
+ *
+ * - a preset dictionary may stand before the output;
+ * - the output must come to exactly its given length, and puff's scan without
+ *   an output is gone;
+ * - the end of the input is an error code from bits(), not a longjmp();
+ * - the tables live in one static block, not on the stack: the display work
+ *   queue is the only caller;
+ * - the names of the types and the error codes.
+ *
+ * Every read and write is checked against its buffer, so a malformed stream
+ * ends in an error or in wrong pixels, never past the canvas. That does not
+ * tell a pack from erased or foreign flash: its CRC-32 does
+ * (sprite_pack_valid()). A picture inflates in 0.4-0.6 ms per 1,000 pixels on
+ * the nRF52840.
+ */
+
+/* puff.h
+  Copyright (C) 2002-2013 Mark Adler, all rights reserved
+  version 2.3, 21 Jan 2013
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the author be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+  Mark Adler    madler@alumni.caltech.edu
  */
 
 #include <stdbool.h>
