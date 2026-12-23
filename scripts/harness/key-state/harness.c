@@ -118,15 +118,19 @@ static void press(int at, uint32_t position) {
     raise_press(at, position, at);
 }
 
-/* The keycodes that ZMK raises at `at`. */
-static void down(int at, uint8_t mods) {
+/* A keycode pressed that ZMK raises at `at`, stamped `stamp`. */
+static void raise_down(int at, uint8_t mods, int stamp) {
     until(at);
-    follow_up(key_state_keycode(&sim.keys, mods, true, uptime(at)));
+    follow_up(key_state_keycode(&sim.keys, mods, true, uptime(stamp), uptime(at)));
+}
+
+static void down(int at, uint8_t mods) {
+    raise_down(at, mods, at);
 }
 
 static void up(int at, uint8_t mods) {
     until(at);
-    follow_up(key_state_keycode(&sim.keys, mods, false, uptime(at)));
+    follow_up(key_state_keycode(&sim.keys, mods, false, uptime(at), uptime(at)));
 }
 
 static void print_payloads(const char *what, const struct payload *p, size_t n) {
@@ -320,15 +324,15 @@ static void modifiers(void) {
 
     begin("hold-tap: decided by its timer, its modifier comes a term late");
     press(1000, 10);
-    down(1200, LCTRL);
+    raise_down(1200, LCTRL, 1000);
     up(2000, LCTRL);
     SHOWS({1000, 0, 1}, {1400, LCTRL, 1}, {2000, 0, 1});
 
     begin("hold-tap: decided by a letter, whose keycode comes after the modifier");
     press(1000, 10);
     press(1050, 11);
-    down(1100, LCTRL);
-    down(1100, LETTER);
+    raise_down(1100, LCTRL, 1000);
+    raise_down(1100, LETTER, 1050);
     up(1100, LETTER);
     up(1600, LCTRL);
     SHOWS({1000, 0, 1}, {1050, 0, 2}, {1100, LCTRL, 2}, {1600, 0, 2});
@@ -336,7 +340,7 @@ static void modifiers(void) {
     begin("hold-tap: decided by its timer while another modifier's term runs");
     press(950, 10);
     down(1000, LCTRL);
-    down(1150, LALT);
+    raise_down(1150, LALT, 950);
     up(1700, LCTRL);
     up(1800, LALT);
     SHOWS({950, 0, 1}, {1200, LCTRL, 1}, {1350, LCTRL | LALT, 1}, {1700, LALT, 1}, {1800, 0, 1});
@@ -370,6 +374,31 @@ static void modifiers(void) {
     up(1400, LSHIFT);
     up(1400, LCTRL);
     SHOWS({1000, 0, 1}, {1100, 0, 2}, {1300, LSHIFT | LCTRL, 3}, {1750, 0, 3});
+
+    begin("lazy sticky key: its modifier comes in the millisecond after the letter's keycode");
+    press(1000, 10);
+    press(1300, 11);
+    down(1300, LETTER);
+    raise_down(1301, LSHIFT, 1300);
+    up(1400, LETTER);
+    up(1400, LSHIFT);
+    SHOWS({1000, 0, 1}, {1300, 0, 2}, {1301, LSHIFT, 2}, {1751, 0, 2});
+
+    begin("hold-tap: pressed in a letter's millisecond, decided by its timer");
+    press(1000, 10);
+    down(1000, LETTER);
+    press(1000, 11);
+    raise_down(1200, LCTRL, 1000);
+    up(2000, LCTRL);
+    SHOWS({1000, 0, 2}, {1400, LCTRL, 2}, {2000, 0, 2});
+
+    begin("hold-tap: decided by its timer after an encoder's keycode, which has no key press");
+    press(1000, 10);
+    down(1100, LETTER);
+    up(1105, LETTER);
+    raise_down(1200, LCTRL, 1000);
+    up(2000, LCTRL);
+    SHOWS({1000, 0, 1}, {1400, LCTRL, 1}, {2000, 0, 1});
 
     begin("roll: a modifier's key pressed 1 ms after a letter's, tapped");
     press(1000, 10);

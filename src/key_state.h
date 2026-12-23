@@ -31,6 +31,9 @@ struct key_state {
     int64_t held_since[KEY_STATE_MOD_COUNT];
     int64_t latched_until[KEY_STATE_MOD_COUNT];
     uint32_t confirmations; /* since boot, for the log */
+    /* The timestamp of the newest non-modifier keycode pressed, and 0, which no
+     * event has, once a key press came after it. */
+    int64_t letter;
     /* The newest press counted, and the positions counted in its millisecond. */
     int64_t newest_press;
     uint8_t *newest_positions; /* the caller's KEY_STATE_POSITION_BYTES(position_count) */
@@ -50,10 +53,11 @@ struct key_state_due {
 bool key_state_press(struct key_state *keys, uint32_t position, int64_t timestamp);
 
 /* A keycode pressed or released: mods are the modifiers it holds, 0 for any
- * other keycode. now is when it arrives, not the event's timestamp: that of a
- * hold-tap's hold is its key's press. */
+ * other keycode. timestamp is the event's: it tells which keycodes come of one
+ * key press. now is when the keycode arrives, and the terms run from it, because
+ * a hold-tap's hold has the timestamp of its key's press. */
 struct key_state_due key_state_keycode(struct key_state *keys, uint8_t mods, bool pressed,
-                                       int64_t now);
+                                       int64_t timestamp, int64_t now);
 
 /* Confirms the pending modifiers whose term is over, and drops the released
  * ones whose latch is. */

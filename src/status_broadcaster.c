@@ -416,7 +416,8 @@ static int event_listener(const zmk_event_t *eh) {
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
         k_spinlock_key_t key = k_spin_lock(&keys_lock);
-        follow_up(key_state_keycode(&keys, event_mods(kc), kc->state, k_uptime_get()));
+        follow_up(key_state_keycode(&keys, event_mods(kc), kc->state, kc->timestamp,
+                                    k_uptime_get()));
         k_spin_unlock(&keys_lock, key);
         return ZMK_EV_EVENT_BUBBLE;
     }
