@@ -86,8 +86,7 @@
  *   decoding.
  * - A disconnect during a transfer queues the fallback to the embedded pack,
  *   or no sprite, and does not wait for it: disconnected() runs on the system
- *   work queue, which the scan's restart and the advertising need, and which
- *   is the display's queue too under CONFIG_ZMK_DISPLAY_WORK_QUEUE_SYSTEM.
+ *   work queue, which the scan's restart and the advertising need.
  * - Advertising restarts from recycled(), not disconnected(): the connection
  *   object is still held there and bt_le_adv_start() fails with -ENOMEM.
  * - The transfer state needs no lock. The GATT callbacks, connected() and
@@ -225,9 +224,9 @@ static int flush_page(void) {
  * disconnected() only queues its fallback. One item at a time: display_busy is
  * set for the item until it has run, so a wait that timed out leaves the next
  * request refused rather than racing a late run (the semaphore alone would
- * take that run for the new item's). done() gives before it clears: a request
- * let in by the clear then finds the late give counted, and its k_sem_reset()
- * drops it. */
+ * take that run for the new item's). done() clears display_busy and gives the
+ * semaphore in one step: a request let in by the clear then finds a late give
+ * counted, and its k_sem_reset() drops it. */
 static K_SEM_DEFINE(display_done, 0, 1);
 static atomic_t display_busy;
 /* The outstanding freeze's or show's request: taken by the item when it runs
@@ -239,9 +238,15 @@ static bool shown;
 
 static bool take_request(void) { return atomic_cas(&display_wanted, 1, 0); }
 
+/* The BT RX queue outranks this thread: without the lock it would run on from
+ * the give before the clear, and a BEGIN whose erase fails at once (the driver
+ * could not queue its slots) would find its fallback refused and leave the
+ * sprite frozen. */
 static void done(void) {
+    k_sched_lock();
     k_sem_give(&display_done);
     atomic_clear(&display_busy);
+    k_sched_unlock();
 }
 
 static void freeze(struct k_work *work) {
