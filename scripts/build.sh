@@ -47,7 +47,8 @@
 #                     combines with --sprite.
 #   --tag <name>      appended to the build directory and the image name.
 #   --update          west update before building: moves zmk@main and its modules.
-#   --clean           delete the workspace and exit.
+#   --clean           delete the workspace and exit: its five directories below,
+#                     then $ZMK_WS itself unless it holds something else.
 #
 # Images: firmware/<shield>[-sprite][-logging][-kconfig][-<tag>].uf2
 # (git-ignored), copied once every target of the run has built. No message
@@ -61,20 +62,24 @@
 # collection to someone who has it, and the name's alphabet says whether its
 # katakana name fit.
 #
-# Workspace under $ZMK_WS (default ~/.cache/zmk-vfx-beacon), kept between runs so
-# that west update runs once:
+# Workspace under $ZMK_WS, an absolute path outside this repository (default
+# ~/.cache/zmk-vfx-beacon), kept between runs so that west update runs once:
 #   ws/       west topdir: ws/config (a copy of this repository's config/),
 #             .west/, zmk/, zephyr/, modules/, and build/<image name>/ with
 #             build.log, zephyr/.config, zephyr/zephyr.dts and zephyr/zmk.map
-#   module/   this repository's working tree, the Zephyr module root
+#   module/   this repository's working tree without what its .gitignore files
+#             name, the Zephyr module root
 #   sprite/   this run's GIF as sprite.gif and its Kconfig fragment sprite.conf
 #   kconfig/  this run's logging.conf (--logging) and extra.conf (--kconfig)
 #   output/   the images of the last run, emptied at its start
+# One run at a time per workspace: a run rewrites all five while its container
+# reads them, so a parallel run (another work tree's, another session's) needs a
+# ZMK_WS of its own.
 # The topdir stays outside the module root on purpose (config/west.yml). CI runs
 # the same west build (.github/workflows/zmk-build.yml); keep the arguments they
 # share identical.
 #
-# Environment: ZMK_WS (workspace), ZMK_IMAGE (build image).
+# Environment: ZMK_WS (the workspace), ZMK_IMAGE (the build image).
 set -euo pipefail
 
 # A relative --sprite path is the caller's.
@@ -86,6 +91,9 @@ WS="${ZMK_WS:-$HOME/.cache/zmk-vfx-beacon}"
 IMAGE="${ZMK_IMAGE:-zmkfirmware/zmk-build-arm:stable}"
 TOP="$WS/ws"
 MOD="$WS/module"
+# The workspace's directories in the order --clean deletes them: ws/, the slow
+# one, while module/ is still there, so that check_ws knows an interrupted one.
+WS_DIRS=(sprite kconfig output ws module)
 FORCE_UPDATE=0
 LOGGING=0
 SPRITE=""
@@ -112,13 +120,56 @@ die() {
   exit "$rc"
 }
 
+# Whether directory $1 is $2 or lies below it. -ef compares the directories
+# themselves, so a symbolic link or another spelling of a path hides nothing.
+within() {
+  local dir
+  dir="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  until [ "$dir" -ef "$2" ]; do
+    if [ "$dir" = / ]; then return 1; fi
+    dir="$(dirname "$dir")"
+  done
+}
+
+ws_in_use() {
+  local d
+  for d in "${WS_DIRS[@]}"; do
+    if [ -e "$WS/$d" ]; then return 0; fi
+  done
+  return 1
+}
+
+# A run and --clean both delete in $WS, and ZMK_WS may name any directory. A
+# relative one would be read from the repository root (the cd above), and a
+# workspace in the repository would be copied into its own module/ and put
+# west's clones in the module root.
+check_ws() {
+  local dir="$WS" d
+  case "$WS" in /*) ;; *) die 2 "ZMK_WS takes an absolute path" ;; esac
+  case "$WS/" in */./* | */../*) die 2 "ZMK_WS takes a path without . or .. in it" ;; esac
+  while [ ! -d "$dir" ]; do dir="$(dirname "$dir")"; done
+  if within "$dir" "$REPO"; then die 2 "ZMK_WS lies inside this repository: the workspace stays outside it"; fi
+  for d in "${WS_DIRS[@]}"; do
+    if within "$REPO" "$WS/$d"; then die 2 "this repository lies inside the workspace's $d/, which a run rewrites: set another ZMK_WS"; fi
+  done
+  if ws_in_use && { [ ! -d "$WS/ws" ] || [ ! -d "$WS/module" ]; }; then
+    die 2 "$WS holds one of ${WS_DIRS[*]} but not both ws and module: no workspace of this script, which deletes those. Move them away or set another ZMK_WS"
+  fi
+}
+
 while [ $# -gt 0 ]; do
   arg="$1"
   shift
   case "$arg" in
     --clean)
+      check_ws
+      if ! ws_in_use; then
+        echo "no workspace at $WS"
+        exit 0
+      fi
       echo "removing the workspace $WS"
-      rm -rf "$WS"
+      for d in "${WS_DIRS[@]}"; do rm -rf "${WS:?}/$d"; done
+      rmdir "$WS" 2>/dev/null || echo "kept $WS itself"
       exit 0
       ;;
     --update) FORCE_UPDATE=1 ;;
@@ -150,6 +201,8 @@ while [ $# -gt 0 ]; do
     *) SHIELDS+=("$arg") ;;
   esac
 done
+
+check_ws
 
 if [ -n "$SPRITE" ]; then
   case "$SPRITE" in /*) ;; *) SPRITE="$CALLER_DIR/$SPRITE" ;; esac
@@ -261,9 +314,13 @@ fi
 # during a long build must not name a tree the image was not built from.
 beacon_rev="$(git -C "$REPO" describe --always --dirty 2>/dev/null || true)"
 mkdir -p "$TOP/config" "$MOD"
-# `/.git` without a trailing slash: in a git worktree .git is a file.
-rsync -a --delete --exclude '/.git' --exclude '/.claude/' --exclude '/firmware/' "$REPO"/ "$MOD"/
-rsync -a --delete "$REPO"/config/ "$TOP"/config/
+# `/.git` without a trailing slash: in a git worktree .git is a file. What the
+# .gitignore files name is no module source (the images, the sprite sender's
+# .build/ and app, a GIF left in the clone); --delete-excluded also drops the
+# copies of it that --delete alone keeps. config/ comes from the copy, which has
+# been through that filter.
+rsync -a --delete --delete-excluded --exclude '/.git' --filter ':- .gitignore' "$REPO"/ "$MOD"/
+rsync -a --delete "$MOD"/config/ "$TOP"/config/
 
 # The per-run inputs, written below only for the options of this run. The
 # container sees only the workspace, so the GIF goes in under a fixed name, and
