@@ -137,7 +137,7 @@
     };
 };
 
-/* The sprite room (src/ble_receiver.c): one 384 KiB partition for a sprite
+/* The sprite room (src/sprite_room.c): one 384 KiB partition for a sprite
  * pack received over BLE, cut from the code partition so that the linker
  * stops an image that would reach it (356 KiB stay for the code and an
  * embedded pack, about 80 KB of it for the pack of a build with the receiver:

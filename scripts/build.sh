@@ -80,8 +80,9 @@
 # list, options that do not combine, a ZMK_WS that cannot be the workspace); 1
 # when a host tool is missing, Docker is not running, another run uses the
 # workspace, build.yaml yields no target or has an item without a plain board
-# and shield, the GIF cannot be copied, or a setting did not take; a failed
-# build or copy exits with that command's status.
+# and shield, the GIF cannot be copied, a setting did not take, or --clean
+# cannot delete the workspace; a failed build or copy exits with that command's
+# status.
 #
 # Keep the output of a sprite build and its build.log out of anything public.
 # The GIF's size, CMake's "Sprite:" line (canvas, bits a pixel, colours,
@@ -211,7 +212,17 @@ clean_workspace() {
   fi
   lock_workspace
   echo "removing ${WS_DIRS[*]} in the workspace $WS"
-  for d in "${WS_DIRS[@]}"; do rm -rf "${WS:?}/$d"; done
+  # On Linux the container's files belong to root, and only a container (or
+  # sudo) can delete them. The first directory that stays ends the loop, so that
+  # module/ goes last here too. --init as in the build below: Ctrl-C stops the
+  # container, which would else go on deleting after the lock is gone.
+  for d in "${WS_DIRS[@]}"; do
+    if ! rm -rf "${WS:?}/$d" 2>/dev/null; then
+      docker run --rm --init -v "$WS:/workspace" -w /workspace "$IMAGE" rm -rf "${WS_DIRS[@]}" ||
+        die 1 "cannot delete ${WS_DIRS[*]} in $WS (on Linux root owns the container's files: use sudo)"
+      break
+    fi
+  done
   # .lock stays: a run that has opened a deleted one locks it beside the next
   # run, which makes and locks its own.
 }

@@ -3,18 +3,17 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * CONFIG_BEACON_SPRITE_RECEIVE (ble_receiver.h): a sprite pack (sprite_pack.h)
- * received over BLE into the sprite room (sprite_room.h) and played in place
- * of the current sprite without a reboot; at boot the room's pack comes back
- * (sprite.c asks beacon_receiver_stored_pack()). The device advertises
- * connectably as CONFIG_BT_DEVICE_NAME with the service's UUID, every
- * ADV_INTERVAL. No pairing and no encryption: anyone in range can connect,
- * write the room (at most ERASES_A_DAY times a day) and read the report
- * (struct report: the name of the sprite shown and its source, the last
- * transfer since boot with the pack's size, the connection's parameters);
- * nothing else (the sender reads the report unpaired, so it stays readable). A
- * transfer that fails leaves the embedded pack, or no sprite, until the next
- * one.
+ * CONFIG_BEACON_SPRITE_RECEIVE: a sprite pack (sprite_pack.h) received over BLE
+ * into the sprite room (sprite_room.h) and played in place of the current
+ * sprite without a reboot; at boot the room's pack comes back (sprite.c asks
+ * beacon_sprite_room_pack()). The device advertises connectably as
+ * CONFIG_BT_DEVICE_NAME with the service's UUID, every ADV_INTERVAL. No pairing
+ * and no encryption: anyone in range can connect, write the room (at most
+ * ERASES_A_DAY times a day) and read the report (struct report: the name of the
+ * sprite shown and its source, the last transfer since boot with the pack's
+ * size, the connection's parameters); nothing else (the sender reads the report
+ * unpaired, so it stays readable). A transfer that fails leaves the embedded
+ * pack, or no sprite, until the next one.
  *
  * The service (UUIDs below; fields little-endian):
  * - control, write with response (a write without response is ignored):
@@ -115,7 +114,6 @@
 
 #include <zmk/display.h>
 
-#include "ble_receiver.h"
 #include "sprite.h"
 #include "sprite_pack.h"
 #include "sprite_room.h"
@@ -203,8 +201,6 @@ static uint32_t stored;
  * oldest at erase_next. In RAM: a reboot clears them. */
 static int64_t erase_expiry[ERASES_A_DAY];
 static size_t erase_next;
-
-const uint8_t *beacon_receiver_stored_pack(size_t *avail) { return beacon_sprite_room_pack(avail); }
 
 static int flush_page(void) {
     const size_t len = ROUND_UP(page_fill, sizeof(uint32_t));
