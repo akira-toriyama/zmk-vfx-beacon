@@ -28,6 +28,11 @@ permissions:
 
 jobs:
   split:
+    strategy:
+      fail-fast: false
+      matrix:
+        broken: [none, no-position-events, seen-before-false, other-side, filter-duplicate, tap-shows, set-stops]
+    name: split (${{ matrix.broken }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -84,14 +89,26 @@ jobs:
       - name: Build BabbleSim
         run: make -C "$WS/tools/bsim" -j "$(nproc)" everything
 
+      - name: Break it
+        env:
+          BROKEN: ${{ matrix.broken }}
+        run: python3 scripts/ble-sim/break.py "$BROKEN"
+
       - name: Build the images and run the simulation
         run: scripts/ble-sim/run.sh "$WS"
 
+      - name: Times
+        if: always()
+        run: |
+          stat -c '%w %y %n' "$WS"/tools/bsim/bin/tests_ble_beacon "$WS"/zmk/app/build/tests/ble/beacon/*output.log || true
+          du -sh "$WS"/zephyr "$WS"/modules "$WS"/optional "$WS"/tools || true
+          grep -c . "$WS"/zmk/app/build/tests/ble/beacon/output.log || true
+
       - name: Upload the devices' output
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ble-sim-output
+          name: ble-sim-output-${{ matrix.broken }}
           # Not runner.temp, which is the host's path in a container job.
           path: ${{ env.WS }}/zmk/app/build/tests/ble/beacon/*output.log
           if-no-files-found: ignore
