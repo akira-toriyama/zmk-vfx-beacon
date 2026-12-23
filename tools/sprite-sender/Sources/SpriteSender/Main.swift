@@ -67,12 +67,8 @@ enum Main {
         }
         do {
             return try SenderConfig(json: json, base: configURL.deletingLastPathComponent())
-        } catch SenderConfig.Error.badRange {
-            Exit.usage("bad config file: range is not \"<first> ~ <last>\" or \"<first> ~\" (ASCII digits from 1, the ASCII tilde)")
-        } catch SenderConfig.Error.orderIsGone {
-            Exit.usage("bad config file: order is gone: the collection is <number>.gif files, in number order, and range counts those numbers")
         } catch {
-            Exit.usage("bad config file: \(error)")
+            Exit.config("\(error)")
         }
     }
 
@@ -152,7 +148,7 @@ enum Main {
             let output = try Tools.run("name_dictionary.py", [csv.path, "--number", String(number)])
             return SpriteName.choose(number: number, toolOutput: output)
         } catch Tools.Error.exited(_, 2, let message?) {
-            Exit.usage(message)
+            Exit.config(message)
         } catch {
             Exit.failure("no sprite name: \(error)")
         }

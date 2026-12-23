@@ -20,11 +20,51 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(c.stateFile.path, "/b/state")
     }
 
-    func testBadJSONAndEmptyPathAreErrors() {
-        XCTAssertThrowsError(try SenderConfig(json: Data("[]".utf8), base: URL(fileURLWithPath: "/")))
-        XCTAssertThrowsError(try SenderConfig(json: Data(#"{"front": "", "state": "s"}"#.utf8), base: URL(fileURLWithPath: "/"))) {
-            XCTAssertEqual($0 as? SenderConfig.Error, .emptyPath("front"))
+    func testABadFileSaysWhatIsWrong() {
+        let errors: [(String, SenderConfig.Error, String)] = [
+            ("{", .notJSON, "the file is not JSON"),
+            ("", .notJSON, "the file is not JSON"),
+            ("[]", .notAnObject, "the file is not a JSON object"),
+            ("1", .notAnObject, "the file is not a JSON object"),
+            (#"{"state": "s"}"#, .missingKey("front"), "front is missing"),
+            (#"{"front": "f"}"#, .missingKey("state"), "state is missing"),
+            (#"{"front": 1, "state": "s"}"#, .notAString("front"), "front is not a string"),
+            (#"{"front": null, "state": "s"}"#, .notAString("front"), "front is not a string"),
+            (#"{"front": "f", "state": "s", "back": true}"#, .notAString("back"), "back is not a string"),
+            (#"{"front": "f", "state": "s", "range": [1, 649]}"#, .notAString("range"), "range is not a string"),
+            (#"{"front": "", "state": "s"}"#, .emptyPath("front"), "front is empty"),
+            (#"{"front": "f", "state": "s", "names": ""}"#, .emptyPath("names"), "names is empty"),
+            (#"{"front": "f", "state": "s", "range": "1, 3"}"#, .badRange,
+             #"range is not "<first> ~ <last>" or "<first> ~" (ASCII digits from 1, the ASCII tilde)"#),
+        ]
+        for (json, error, text) in errors {
+            XCTAssertThrowsError(try SenderConfig(json: Data(json.utf8), base: URL(fileURLWithPath: "/x/")), json) {
+                XCTAssertEqual($0 as? SenderConfig.Error, error, json)
+                XCTAssertEqual("\($0)", text, json)
+            }
         }
+    }
+
+    func testAKeyItDoesNotKnowIsAnError() throws {
+        let base = URL(fileURLWithPath: "/x/")
+        for (json, key) in [
+            (#"{"front": "f", "state": "s", "rnage": "1 ~ 649"}"#, "rnage"),
+            (#"{"front": "f", "state": "s", "Range": "1 ~ 649"}"#, "Range"),
+            (#"{"front": "f", "state": "s", "comment": null}"#, "comment"),
+            (#"{"frnot": "f", "state": "s"}"#, "frnot"),
+            (#"{"front": "f", "state": "s", "b": "", "a": ""}"#, "a"),
+        ] {
+            XCTAssertThrowsError(try SenderConfig(json: Data(json.utf8), base: base), json) {
+                XCTAssertEqual($0 as? SenderConfig.Error, .unknownKey(key), json)
+                XCTAssertEqual("\($0)", "\"\(key)\" is not a key (front, back, state, range, names)")
+            }
+        }
+        let all = #"{"front": "f", "back": "b", "state": "s", "range": "1 ~ 649", "names": "n"}"#
+        XCTAssertNoThrow(try SenderConfig(json: Data(all.utf8), base: base))
+        let nulls = #"{"front": "f", "back": null, "state": "s", "range": null, "names": null}"#
+        XCTAssertEqual(try SenderConfig(json: Data(nulls.utf8), base: base),
+                       try SenderConfig(json: Data(#"{"front": "f", "state": "s"}"#.utf8), base: base),
+                       "an optional key set to null counts as left out")
     }
 
     func testRangeIsFirstTildeLastOrOpen() throws {
@@ -42,7 +82,6 @@ final class ConfigTests: XCTestCase {
                 XCTAssertEqual($0 as? SenderConfig.Error, .badRange)
             }
         }
-        XCTAssertThrowsError(try config(range: "[1, 649]"), "a string, not a list")
     }
 
     func testNamesResolvesLikeTheOthers() throws {
@@ -50,18 +89,6 @@ final class ConfigTests: XCTestCase {
         let c = try SenderConfig(json: Data(#"{"front": "f", "state": "s", "names": "names.csv"}"#.utf8), base: base)
         XCTAssertEqual(c.namesFile?.path, "/x/names.csv")
         XCTAssertNil(try SenderConfig(json: Data(#"{"front": "f", "state": "s"}"#.utf8), base: base).namesFile)
-        XCTAssertThrowsError(try SenderConfig(json: Data(#"{"front": "f", "state": "s", "names": ""}"#.utf8), base: base)) {
-            XCTAssertEqual($0 as? SenderConfig.Error, .emptyPath("names"))
-        }
-    }
-
-    func testOrderIsAConfigError() {
-        let base = URL(fileURLWithPath: "/x/")
-        for json in [#"{"front": "f", "state": "s", "order": "o"}"#, #"{"front": "f", "state": "s", "order": "o", "range": "1 ~ 649", "names": "n"}"#, #"{"front": "f", "state": "s", "order": ""}"#] {
-            XCTAssertThrowsError(try SenderConfig(json: Data(json.utf8), base: base), json) {
-                XCTAssertEqual($0 as? SenderConfig.Error, .orderIsGone, json)
-            }
-        }
     }
 }
 

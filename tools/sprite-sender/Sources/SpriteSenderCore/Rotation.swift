@@ -82,8 +82,8 @@ public enum Rotation {
     }
 
     /// The state file's content for a GIF, and the GIF a state file names: its
-    /// first line. Anything but a number there (a sender before the numbered
-    /// collection kept a file name) is no state, and the rotation starts over.
+    /// first line. Anything but a number there is no state, and the rotation
+    /// starts over.
     public static func state(for number: Int) -> Data {
         Data("\(number)\n".utf8)
     }
