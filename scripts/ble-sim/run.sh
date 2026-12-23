@@ -4,12 +4,12 @@
 # broadcaster, its peripheral, two Bluetooth hosts and the observer, on one
 # simulated radio. It builds the four images against unpatched ZMK and has
 # ZMK's own app/run-ble-test.sh run them and compare what the observer read
-# with test/snapshot.log: the key presses through a combo, two mod-taps and a
-# lazy sticky key, the modifiers, both batteries, and whether the payloads ever
-# stop. The snapshot also has the two hosts: the first connects and does not
-# pair, and the second can pair only if ZMK's own advertising goes on after that
-# (src/status_broadcaster.c, restart_zmk_adv()). Range, the real controller's
-# timing and a dongle with two halves stay with the hardware.
+# with test/snapshot.log: the key presses through a combo, two mod-taps, a lazy
+# sticky key and a tap-dance, the modifiers, both batteries, and whether the
+# payloads ever stop. The snapshot also has the two hosts: the first connects
+# and does not pair, and the second can pair only if ZMK's own advertising goes
+# on after that (src/status_broadcaster.c, restart_zmk_adv()). Range, the real
+# controller's timing and a dongle with two halves stay with the hardware.
 #
 #   scripts/ble-sim/run.sh <west workspace>
 #

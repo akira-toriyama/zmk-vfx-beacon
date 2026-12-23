@@ -56,6 +56,15 @@
             lazy;
             bindings = <&kp>;
         };
+
+        /* Presses its letter while ZMK handles the press of the next key, with
+         * that press's timestamp. The term lets that key come 700 ms later. */
+        td: tap_dance {
+            compatible = "zmk,behavior-tap-dance";
+            #binding-cells = <0>;
+            tapping-term-ms = <1000>;
+            bindings = <&kp G>, <&kp H>;
+        };
     };
 
     combos {
@@ -75,7 +84,7 @@
             bindings = <
                 &kp A         &kp B               &kp C
                 &kp D         &eager_mt LSHIFT E  &mt LCTRL F
-                &lazy_sk LALT &none               &none
+                &lazy_sk LALT &td                 &none
             >;
         };
     };
