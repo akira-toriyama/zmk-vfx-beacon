@@ -54,12 +54,13 @@
  *   the dump without its end record.
  * - The TX interrupt flag is on for the dump only. It gates uart_irq_tx_ready()
  *   and nothing else while no driver has set a UART callback on the port, and
- *   a driver that sets one breaks the dump (read from the code). The serial
+ *   a driver that sets one can break the dump (read from the code). The serial
  *   shell's callback turns the flag off whenever the shell has nothing to
  *   send: the dump stalls. The callbacks of mcumgr's UART driver and of the
  *   console's input loop while uart_irq_is_pending(), which the flag keeps
  *   true, on USB_WORK_Q, whose thread is cooperative: the device hangs. The
- *   build refuses all three on a CDC ACM port (asserted below).
+ *   build refuses all three on a CDC ACM port (asserted below). It takes ZMK
+ *   Studio's: with no reply to send, that callback does nothing.
  * - A logging image writes its log to the same port. Every active log backend
  *   is paused for the dump, once the log thread has finished the line it may be
  *   in the middle of (log_buffered_cnt() counts a message until it is fully
