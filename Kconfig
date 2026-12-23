@@ -293,7 +293,7 @@ config BEACON_SPRITE_ROOM_RESET_ON_START
       builds that image, prospector_RESET.uf2. It is for these cases:
       - the device goes to somebody else: the room keeps the last sprite and
         its name;
-      - the embedded sprite (BEACON_SPRITE_GIF) shall play again: a pack in
+      - the embedded sprite (BEACON_SPRITE_GIF) is to play again: a pack in
         the room plays in its place at every boot;
       - the device does not start with the pack in the room.
 
