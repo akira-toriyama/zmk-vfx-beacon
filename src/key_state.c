@@ -28,12 +28,9 @@
  *     before the modifier comes up, and confirms it, so every tap shows.
  * - Lazy sticky key (behavior_sticky_key.c): ZMK presses its modifier while it
  *   handles the next letter's keycode, so the modifier comes here after the
- *   keycode that it is for, and can be released with the letter or at once. It
- *   is confirmed as it comes. Two things tell it from a modifier whose key is
- *   pressed after a letter's: it has the letter's timestamp, and no key press
- *   came between. The timestamp alone does not, because a split's link can
- *   deliver two presses in one millisecond. Two such presses that a hold-tap
- *   held back are not told apart: the modifier then shows at once.
+ *   keycode that it is for, and can be released with the letter or at once. The
+ *   caller tells it from a modifier whose key is pressed after the letter's
+ *   (for_letter), and it is confirmed as it comes.
  * - Two keys on one modifier: it is held from the first one's keycode until the
  *   last one's release. ZMK counts the same way for the host (hid.c).
  * - Latch: a confirmed modifier shows for MOD_LATCH_MS from its confirmation
@@ -57,7 +54,6 @@
 #define MOD_LATCH_MS (2 * (BEACON_PAYLOAD_INTERVAL_MS + 10) + 30)
 
 bool key_state_press(struct key_state *keys, uint32_t position, int64_t timestamp) {
-    keys->letter = 0;
     if (timestamp < keys->newest_press) {
         return false;
     }
@@ -129,12 +125,9 @@ struct key_state_due key_state_timer(struct key_state *keys, int64_t now) {
 }
 
 struct key_state_due key_state_keycode(struct key_state *keys, uint8_t mods, bool pressed,
-                                       int64_t timestamp, int64_t now) {
-    if (mods == 0 && pressed) {
-        keys->letter = timestamp;
-        if (keys->pending) {
-            confirm(keys, keys->pending, now);
-        }
+                                       bool for_letter, int64_t now) {
+    if (mods == 0 && pressed && keys->pending) {
+        confirm(keys, keys->pending, now);
     }
     for (unsigned int i = 0; i < KEY_STATE_MOD_COUNT; i++) {
         const uint8_t bit = (uint8_t)(1u << i);
@@ -152,7 +145,7 @@ struct key_state_due key_state_keycode(struct key_state *keys, uint8_t mods, boo
             keys->confirmed &= ~bit;
         }
     }
-    if (pressed && timestamp == keys->letter && (mods & keys->pending)) {
+    if (for_letter && (mods & keys->pending)) {
         confirm(keys, mods & keys->pending, now);
     }
     return key_state_timer(keys, now);

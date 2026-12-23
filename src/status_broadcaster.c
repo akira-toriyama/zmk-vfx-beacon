@@ -133,6 +133,7 @@
 #include <zmk/events/battery_state_changed.h>
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/events/position_state_changed.h>
+#include <zmk/hid.h>
 #include <zmk/keys.h>
 #include <zmk/matrix.h>
 
@@ -190,6 +191,9 @@ static struct key_state keys = {
     .newest_positions = newest_positions,
     .position_count = ZMK_KEYMAP_LEN,
 };
+/* The newest keycode pressed that is no modifier, as a HID usage, until such a
+ * keycode is released: 0 then. */
+static uint32_t letter;
 static struct k_spinlock keys_lock;
 /* keys.modifiers for the tick, which runs on bcast_q. */
 static atomic_t modifiers;
@@ -393,6 +397,21 @@ static uint8_t event_mods(const struct zmk_keycode_state_changed *ev) {
     return mods;
 }
 
+/* With keys_lock held. ZMK is still handling the letter's keycode while the HID
+ * report does not have it: the sticky keys' listener, which presses a lazy one's
+ * modifier, comes before hid_listener.c, which fills the report. The events
+ * alone do not tell. A tap-dance that the next key's press decides presses its
+ * letter with that press's timestamp, just before that key's own keycode. */
+static struct key_state_due keycode_changed(const struct zmk_keycode_state_changed *ev) {
+    const uint8_t mods = event_mods(ev);
+    const bool for_letter = mods != 0 && ev->state && letter != 0 && !zmk_hid_is_pressed(letter);
+
+    if (mods == 0) {
+        letter = ev->state ? ZMK_HID_USAGE(ev->usage_page, ev->keycode) : 0;
+    }
+    return key_state_keycode(&keys, mods, ev->state, for_letter, k_uptime_get());
+}
+
 #if IS_ENABLED(CONFIG_ZMK_BATTERY_REPORTING)
 /* The byte a peripheral's slot fills, -1 for none: the bytes the device's own
  * level leaves, in slot order (header). */
@@ -416,8 +435,7 @@ static int event_listener(const zmk_event_t *eh) {
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
         k_spinlock_key_t key = k_spin_lock(&keys_lock);
-        follow_up(key_state_keycode(&keys, event_mods(kc), kc->state, kc->timestamp,
-                                    k_uptime_get()));
+        follow_up(keycode_changed(kc));
         k_spin_unlock(&keys_lock, key);
         return ZMK_EV_EVENT_BUBBLE;
     }
