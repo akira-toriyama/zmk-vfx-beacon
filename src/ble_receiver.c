@@ -43,9 +43,8 @@
  * device asks the central for the shield's preferred parameters
  * CONFIG_BT_CONN_PARAM_UPDATE_TIMEOUT after the connection, and a Mac applies
  * them within about a second); BEGIN; for every page of the pack, write it
- * and COMMIT; END; read the report; disconnect. A 206 KB pack took 20 s from
- * BEGIN to the picture (11 s of erase, 9 s of transfer; hardware
- * 2026-10-06).
+ * and COMMIT; END; read the report; disconnect. A pack takes about a tenth
+ * of a second a KB from BEGIN to the picture, about half of it the erase.
  *
  * - The erase and the flash writes run in the control callbacks, on the BT
  *   RX work queue, while the central waits for a response and sends
@@ -53,9 +52,9 @@
  *   arriving, hung the device (hardware 2026-10-05, twice; not diagnosed).
  *   The nRF flash driver takes its slots between radio events
  *   (SOC_FLASH_NRF_RADIO_SYNC_TICKER), and a page erase halts the CPU:
- *   SOC_FLASH_NRF_PARTIAL_ERASE cuts it into 3 ms slices, without which a
- *   51-page erase (4.4 s) outlasted the 4 s supervision timeout (hardware
- *   2026-10-06).
+ *   SOC_FLASH_NRF_PARTIAL_ERASE cuts it into 3 ms slices, without which an
+ *   erase of more than about 46 pages (about 86 ms each) outlasts the 4 s
+ *   supervision timeout.
  * - The observer's scan stops while a central is connected: continuous
  *   scanning reserves the whole radio timeline and starved a fresh 30 ms
  *   link once in 30 (hardware 2026-10-06). The status goes stale meanwhile;

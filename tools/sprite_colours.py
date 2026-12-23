@@ -1,59 +1,43 @@
 #!/usr/bin/env python3
-"""The colours a sprite shows most, for the key LEDs' palette (canon t-0967).
+"""The colours a sprite shows most, for a keyboard's key LED palette.
 
   sprite_colours.py [--count N] <front.gif> [<back.gif>]
 
 Prints one line of COUNT (or N) words, RRGGBB each, the colour to light the
 keys with first: zmk-vfx-lantern's `tools/lantern_port.py palette` takes the
-line's words as slots 0.. (and canon's `dongle.py palette`, its t-0967).
-Nothing it prints names a GIF. Standard library
-only, Python 3.9. Exit 0; 2 for bad usage (more than two GIFs among it), a
-file that is no GIF, or GIFs that show nothing.
+line's words as slots 0.. The line does not name the GIF but is made from it:
+over the same public collection the tool gives anyone the same line, so it can
+point to the GIF. Keep it out of anything public. Standard library only,
+Python 3.9. Exit 0; 2 for bad usage (more than two GIFs among it), a file that
+is no GIF, or GIFs that show nothing.
 
-The GIFs are one sprite's views, the first its front and the second, when
-given, its back, which the Prospector Dongle shows only while a modifier is
-held (a sprite pack has at most the two, sprite_pack.py): in
-each, a colour's weight is the pixels that show it summed over the frames,
-each frame counted for its delay as the device plays it
-(sprite_pack.play_delay), what the eye sees most; the views' weights are
-then scaled to one total, the front's counted FRONT_WEIGHT times, and
-added, so a view with a longer loop or a bigger figure does not outweigh
-another, and the view the screen shows nearly all the time leads (the
-user's calls: 2026-10-20, the colours of both views; 2026-10-21, the back
-at half the front, after the views counted the same gave slot 0 to the
-back's main colour on a sprite whose screen showed another most, canon
-t-skdt; a view that shows nothing adds nothing). A
-transparent pixel counts for nothing, and neither does a dark one, value
-(HSV) under DARK (a fifth): the key LEDs cannot show dark, each slot is
-scaled so that its brightest channel is the LEDs' level (zmk-vfx-lantern's
-rule), so a dark slot lit a band of keys white, and the outline of a
-pixel-art sprite put one among its colours on nearly every one (seen on
-hardware 2026-10-20; the user's call to leave dark out, which replaced
-keeping black as an outline's colour). A sprite whose colours are all dark
-keeps them, scaled bright by the LEDs. A colour within MERGE_DISTANCE of a
-heavier one joins it, heaviest first (80 in RGB: the shades of one hue
-merge and two hues stay apart; 40 kept shades apart; seen on ten of the
-user's 649 sprites, 2026-10-19). The first word is the heaviest lively
-colour, saturation and value both at least LIVELY (a quarter): slot 0 is
-the colour a solid keyboard shows, and a grey one paints white.
-The rest follow heaviest first, and the line cycles through them when the
-sprite shows fewer than COUNT, so that every slot is one of its colours.
-On the user's 649 fronts alone (2026-10-19): 198 show black or grey most,
-195 of them have a lively colour and get it first, 3 of greys keep their
-heaviest first; 18 show fewer than five colours. With the backs counted
-too (every front has one, 2026-10-20): slot 0 stays the same colour on 306,
-turns into a shade of it (within MERGE_DISTANCE) on 215 and into another
-colour on 128; 148 get a colour among their five that the front alone did
-not show; 15 show fewer than five colours. With dark left out (2026-10-20,
-fronts and backs): 607 had a dark colour among their five, 73 show fewer
-than five colours, slot 0 changes on 19 (the views' shares shift once the
-outline is out, and another lively colour comes first), and none is all
-dark. With the front at twice the back (2026-10-21, the same 649): slot 0
-is the front alone's colour on 417, a shade of it on 137 and another colour
-on 95 (with the views the same, dark left out: 304, 212 and 133); against
-the views the
-same it stays on 521, turns into a shade on 86 and into another colour on
-42; 74 show fewer than five colours.
+The GIFs are one sprite's views (a sprite pack has at most the two,
+sprite_pack.py): its front and, when given, its back, which the Prospector
+Dongle shows only while a modifier is held. The colours are picked so:
+
+- A colour's weight in a view is the pixels that show it, summed over the
+  frames, each frame counted for its delay as the device plays it
+  (sprite_pack.play_delay): what the eye sees most.
+- Transparent pixels count for nothing, and neither do dark ones, value (HSV)
+  under DARK (a fifth). The key LEDs scale each slot so that its brightest
+  channel is their level (zmk-vfx-lantern's rule), so a dark slot would light
+  its keys white, and the outline of a pixel-art sprite would put one among
+  the colours of nearly every sprite. A sprite whose colours are all dark
+  keeps them, scaled bright by the LEDs.
+- The views' weights are scaled to one total, the front's counted
+  FRONT_WEIGHT times, and added: a longer loop or a bigger figure does not
+  outweigh the other view, and the view on the screen nearly all the time
+  leads. Counted the same, a back's main colour can take slot 0 on a sprite
+  whose screen shows another colour most. A view that shows nothing adds
+  nothing.
+- A colour within MERGE_DISTANCE of a heavier one joins it, heaviest first (80
+  in RGB: the shades of one hue merge and two hues stay apart; 40 keeps shades
+  apart).
+- The first word is the heaviest lively colour, saturation and value both at
+  least LIVELY (a quarter): slot 0 is the colour a solid keyboard shows, and a
+  grey one paints white. The rest follow heaviest first, and the line cycles
+  through them when the sprite shows fewer than COUNT, so that every slot is
+  one of its colours.
 """
 import os
 import re

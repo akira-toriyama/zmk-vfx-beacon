@@ -51,8 +51,15 @@
 #
 # Images: firmware/<shield>[-sprite][-logging][-kconfig][-<tag>].uf2
 # (git-ignored), copied once every target of the run has built. No message
-# prints an argument that could be the GIF's path or the sprite's name. The run ends with one line per image
-# (sha256, FLASH and RAM use) and the revisions it built from.
+# prints an argument that could be the GIF's path or the sprite's name. The run
+# ends with one line per image (sha256, FLASH and RAM use) and the revisions it
+# built from.
+#
+# Keep the output of a --sprite run and its build.log out of anything public.
+# The GIF's size, CMake's "Sprite:" line (canvas, bits a pixel, colours,
+# pictures, frames, bytes) and the image's FLASH use can name a GIF of a public
+# collection to someone who has it, and the name's alphabet says whether its
+# katakana name fit.
 #
 # Workspace under $ZMK_WS (default ~/.cache/zmk-vfx-beacon), kept between runs so
 # that west update runs once:
@@ -295,7 +302,8 @@ echo "west update : $([ "$NEED_UPDATE" -eq 1 ] && echo yes || echo 'no (cached; 
 if [ "$LOGGING" -eq 1 ]; then echo "logging     : ${LOGGING_CONF[*]}"; fi
 # Neither the GIF's path, nor the name or its length: each names the subject
 # (a rare length matched against the public list of names). Of the name, the
-# alphabet: one not ASCII is katakana, or the converter stops the build.
+# alphabet: one not ASCII is katakana, or the converter stops the build. The
+# alphabet and the GIF's size still tell something of the GIF (the header).
 if [ -n "$SPRITE" ]; then echo "sprite      : a $(wc -c <"$SPRITE" | tr -d ' ') byte GIF"; fi
 if [ -n "$SPRITE_NAME" ]; then
   if printf '%s' "$SPRITE_NAME" | LC_ALL=C grep -q '[^ -~]'; then echo "sprite name : katakana"; else echo "sprite name : ASCII"; fi

@@ -32,17 +32,17 @@ final class ConfigTests: XCTestCase {
         func config(range: String) throws -> SenderConfig {
             try SenderConfig(json: Data((#"{"front": "f", "state": "s", "range": "# + range + "}").utf8), base: base)
         }
-        XCTAssertEqual(try config(range: #""1 ~ 151""#).range, Rotation.NumberRange(first: 1, last: 151))
-        XCTAssertEqual(try config(range: #""152~200""#).range, Rotation.NumberRange(first: 152, last: 200))
+        XCTAssertEqual(try config(range: #""1 ~ 649""#).range, Rotation.NumberRange(first: 1, last: 649))
+        XCTAssertEqual(try config(range: #""200~300""#).range, Rotation.NumberRange(first: 200, last: 300))
         XCTAssertEqual(try config(range: #"" 100 ~ ""#).range, Rotation.NumberRange(first: 100, last: nil))
         XCTAssertEqual(try config(range: #""7 ~ 7""#).range, Rotation.NumberRange(first: 7, last: 7))
         XCTAssertNil(try SenderConfig(json: Data(#"{"front": "f", "state": "s"}"#.utf8), base: base).range)
-        for bad in ["1, 3, 5", "151", "~ 151", "0 ~ 5", "151 ~ 1", "1 ~ 151 ~ 200", "-1 ~ 5", "+1 ~ 5", "1 〜 151", "１ ~ １５１", ""] {
+        for bad in ["1, 3, 5", "649", "~ 649", "0 ~ 5", "649 ~ 1", "1 ~ 649 ~ 700", "-1 ~ 5", "+1 ~ 5", "1 〜 649", "１ ~ ６４９", ""] {
             XCTAssertThrowsError(try config(range: "\"\(bad)\""), bad) {
                 XCTAssertEqual($0 as? SenderConfig.Error, .badRange)
             }
         }
-        XCTAssertThrowsError(try config(range: "[1, 151]"), "a string, not a list")
+        XCTAssertThrowsError(try config(range: "[1, 649]"), "a string, not a list")
     }
 
     func testNamesResolvesLikeTheOthers() throws {
@@ -57,7 +57,7 @@ final class ConfigTests: XCTestCase {
 
     func testOrderIsAConfigError() {
         let base = URL(fileURLWithPath: "/x/")
-        for json in [#"{"front": "f", "state": "s", "order": "o"}"#, #"{"front": "f", "state": "s", "order": "o", "range": "1 ~ 151", "names": "n"}"#, #"{"front": "f", "state": "s", "order": ""}"#] {
+        for json in [#"{"front": "f", "state": "s", "order": "o"}"#, #"{"front": "f", "state": "s", "order": "o", "range": "1 ~ 649", "names": "n"}"#, #"{"front": "f", "state": "s", "order": ""}"#] {
             XCTAssertThrowsError(try SenderConfig(json: Data(json.utf8), base: base), json) {
                 XCTAssertEqual($0 as? SenderConfig.Error, .orderIsGone, json)
             }
@@ -157,27 +157,27 @@ final class ReportTests: XCTestCase {
     func testDecodesVersionOne() {
         var b = [UInt8](repeating: 0, count: 44)
         b[0] = 1; b[1] = 0; b[2] = 1; b[3] = 2
-        b[4] = 0x2c; b[5] = 0x26; b[6] = 0x03          // expected 206_380
-        b[8] = 0x2c; b[9] = 0x26; b[10] = 0x03
+        b[4] = 0x40; b[5] = 0xe2; b[6] = 0x01          // expected 123_456
+        b[8] = 0x40; b[9] = 0xe2; b[10] = 0x01
         b[12] = 12; b[14] = 0x90; b[15] = 0x01          // interval 12, timeout 400
-        b[16] = 0x5e; b[17] = 0x2b                      // erase 11102
+        b[16] = 0x39; b[17] = 0x30                      // erase 12345
         b[20] = 0x10; b[21] = 0x27                      // store 10000
         b[24] = 0xfe; b[25] = 0xff; b[26] = 0xff; b[27] = 0xff  // -2
         for (i, c) in "Test one".utf8.enumerated() { b[28 + i] = c }
         let r = Report(Data(b))!
         XCTAssertTrue(r.isIdle && r.shown)
         XCTAssertEqual(r.source, Report.Source.room.rawValue)
-        XCTAssertEqual(r.expected, 206_380)
-        XCTAssertEqual(r.received, 206_380)
+        XCTAssertEqual(r.expected, 123_456)
+        XCTAssertEqual(r.received, 123_456)
         XCTAssertEqual(r.interval, 12)
         XCTAssertEqual(r.timeout, 400)
-        XCTAssertEqual(r.eraseMs, 11102)
+        XCTAssertEqual(r.eraseMs, 12345)
         XCTAssertEqual(r.storeMs, 10000)
         XCTAssertEqual(r.flashError, -2)
         XCTAssertEqual(r.name, "Test one")
         XCTAssertFalse(r.line.contains("Test"))
-        XCTAssertEqual(r.line, "state=0 result=shown source=room expected=206380 received=206380 interval=15.0ms "
-                       + "timeout=4000ms erase_ms=11102 store_ms=10000 flash_err=-2 name=ascii",
+        XCTAssertEqual(r.line, "state=0 result=shown source=room expected=123456 received=123456 interval=15.0ms "
+                       + "timeout=4000ms erase_ms=12345 store_ms=10000 flash_err=-2 name=ascii",
                        "the whole line: the alphabet, never the length")
         func named(_ text: String) -> Report {
             for i in 28..<44 { b[i] = 0 }
@@ -203,7 +203,7 @@ final class ReportTests: XCTestCase {
 
 final class TransferTests: XCTestCase {
     func testBeginIsLittleEndian() {
-        XCTAssertEqual(Transfer.begin(length: 0x0003_262c), [0x01, 0x2c, 0x26, 0x03, 0x00])
+        XCTAssertEqual(Transfer.begin(length: 0x0001_e240), [0x01, 0x40, 0xe2, 0x01, 0x00])
     }
 
     func testPlanCommitsAfterEveryFullPageButTheLast() {
@@ -219,7 +219,7 @@ final class TransferTests: XCTestCase {
     /// The device's side: one page buffer, filled by the data writes, written
     /// by COMMIT (a full page, a multiple of the write block) and by END.
     func testPlanFillsTheDevicePageExactly() {
-        for (count, chunk) in [(10_000, 509), (206_444, 182), (4096, 20), (1, 4), (8193, 4096)] {
+        for (count, chunk) in [(10_000, 509), (123_456, 182), (4096, 20), (1, 4), (8193, 4096)] {
             var fill = 0, offset = 0, commits = 0
             for step in Transfer.plan(count: count, chunk: chunk) {
                 switch step {

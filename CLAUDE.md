@@ -52,8 +52,7 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
   its date go. The colour paragraphs of "The sprite pack" and "The sprite
   sender" name zmk-vfx-lantern's `tools/lantern_port.py` and its README's The
   host for the keyboard's side (canon t-t63a, 2026-11-08; up to then canon's
-  `dongle.py palette` and t-0967, which `tools/sprite_colours.py`'s docstring
-  and the sender's `Main.swift` still name beside it). "Pokémon sprites", between
+  `dongle.py palette` and t-0967). "Pokémon sprites", between
   "Using it in a ZMK config" and "What it does" (canon t-tw7z, 2026-11-08), is
   the one place in README with the rights lines (the template repository's
   README, "The pictures and the names", says the same in its own words:
@@ -77,14 +76,15 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
 - `tools/`: `sprite_pack.py` (the sprite pack, [docs/sprite-pack.md](docs/sprite-pack.md):
   a GIF as its distinct pictures, cut to the box they ink, for the player and
   the over-the-air swap; the page's numbers are the user's collection's, its
-  649 pairs and 1,298 GIFs measured, and compared with Pillow, on 2026-10-06,
-  and its crop example is canon t-t4y4's of 2026-11-03) on
+  649 pairs and 1,298 GIFs measured, and compared with Pillow, on 2026-10-06) on
   `gifpics.py` (GIF composition as browsers do it), standard library only so
   that macOS's `/usr/bin/python3` (3.9) and the ZMK build image both run them;
   `sprite_colours.py` (the colours a sprite's GIFs, its front and its back,
   show most, for the key LEDs' palette of canon's keyboard: its docstring
-  holds the rule and the numbers measured on the user's collection) on the
-  same two;
+  holds the rule and why; the user's calls: the colours of both views,
+  2026-10-20 (#41, canon t-0967), dark left out, 2026-10-20 (#42), and the back
+  at half the front, 2026-10-21 (#44, canon t-skdt); `MERGE_DISTANCE` was
+  checked on ten sprites of the collection, 2026-10-19 (#39)) on the same two;
   `name_dictionary.py` (its docstring) prints one sprite's name, by National
   Pokédex number, from PokeAPI's species names CSV, for the sender at each run
   and for `sprite_fetch.py`: the one rule of which name a sprite gets (`--lang
@@ -116,11 +116,16 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
   t-3cf6: the Bluetooth permission is keyed to identity and bundle id).
   Nothing it logs names a GIF or the sprite, nor the GIF's number, which
   names the subject, nor the name's
-  length, which a rare one does against the public list of names: of the
+  length, which a rare one does against the public list of names, nor the
+  rotation's count, which for an open range over a public collection gives
+  its first number, the pick of a run without a state: of the
   name it logs the alphabet, which still says whether the katakana name
   fit (with a complete CSV, `ASCII` is a name of
-  six katakana or more). That and the pack's size it logs can point to
-  the GIF, so its lines stay out of anything public (`Log.swift`).
+  six katakana or more). That, whether the GIF has a back view (the `no back
+  view` line, the `pack:` line's animations) and the pack's size it logs can
+  point to the GIF (`Log.swift`), and so can the `colours` line on stdout,
+  which `sprite_colours.py` gives anyone who runs it over the same public
+  collection: every line it logs or prints falls under Privacy's first item.
   **A test never runs `daily` without `--dry-run`, nor `send`**: any build on
   this Mac, a bare `swift build` in a scratch copy too, reaches the real
   Prospector Dongle over BLE (TCC attributes it to the terminal or editor that
@@ -180,9 +185,9 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
   has what the code leaves: about 80 KB with the receiver, about 150 KB
   without (the code took 213,928 B without it, zmk main of 2026-11). Before
   the room, on the whole 788 KB (zmk 5b51501f, 2026-10-06): plain 25.30% /
-  67.98%, a 89x91 sprite (a 39 KB pack from an 84 KB GIF) 30.72% / 75.65%, a
-  153x94 one with `--logging` 32.48% / 81.70%; the gifdec player's 84 KB
-  sprite took 36.26% / 83.60% and 39.36% / 89.71% with logging (2026-10-04).
+  67.98%. A sprite build adds the pack's bytes to FLASH, and the gifdec
+  player's fixed 88 KiB pool took a logging sprite build to 89.71% of RAM
+  (2026-10-04).
   The receiver's cost that `CONFIG_BEACON_SPRITE_RECEIVE`'s help gives, about
   80 KB of flash and 40 KB of RAM against the observer-only build, is of
   2026-10-12.
@@ -283,7 +288,8 @@ dongle's serial port is silent unless it runs a `--logging` image.
   after boot it still held the whole boot log; ZMK's 1 KiB cut it, hardware
   2026-09-29). A late opener gets the oldest 4 KiB first: check the uptime stamps.
 - Per build directory (`$ZMK_WS/ws/build/<image name>/`; canon:
-  `~/.cache/zmk-canon/cfgrepo/build/<image name>/`): `build.log` (west's output,
+  `~/.cache/zmk-canon/cfgrepo/build/<image name>/`; a sprite build's holds the
+  sprite: Privacy says what never to print from it): `build.log` (west's output,
   FLASH/RAM at its end), `zephyr/.config`, `zephyr/zephyr.dts`, `zephyr/zmk.map`
   (what was linked, in which order), `zephyr/zmk.elf`.
 - Harmless warnings: `Deprecated symbol KSCAN is enabled` in every build, and in
@@ -310,7 +316,8 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
   side changes in the minute;
   presses × 8 = key steps + frames dropped, up to the queue carried across the
   minute's edge. Renders is what the panel showed (LVGL merges invalidations).
-  A render took 27-51 ms and a 153x94 picture 6-9 ms (hardware 2026-10-06);
+  A render took 27-51 ms and inflating a picture of about a fifth of the
+  panel's pixels 6-9 ms (hardware 2026-10-06);
   the pool peaked 4.9 KB above the sprite's block (2026-09-27, 2026-10-06).
 - Screen off (Prospector Dongle): `screen off: no key press for N s` a second
   (the fade) after the last key press went N s back, or N + 1 s after boot
@@ -334,8 +341,9 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
   (`result`: 1 shown, 2 short, 3 not a pack, 4 refused by the player, 5 flash
   error, 6 disconnected; the sprite's `sprite WxH ...` and `sprite as ...` lines
   come between), `disconnected: reason 0x13, N of N bytes`, `scanning`,
-  `advertising, connectable, every 1022 ms`. A 206 KB pack: erase 11.1 s,
-  transfer 8.5 s, 24 kB/s (hardware 2026-10-12).
+  `advertising, connectable, every 1022 ms`. The data moves at
+  24 kB/s, and a pack takes about a tenth of a second a KB in all (hardware
+  2026-10-12).
 - Once: `scanning`, `advertising, connectable, every 1022 ms`, `sprite room: a
   whole pack` or `no pack`, `battery left L right R` (on change), `sprite WxH,
   N bpp, N colours, N pictures, N frames, side N of N, N
@@ -405,8 +413,8 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
     Dongle still sending the old layout, `0 status payloads in 60 s` and a
     grey `--/100`; with both on version 2, 285 payloads in a minute, the
     broadcaster's `300 updates ok, 0 failed, 0 start failures`, `battery
-    70/66` on both ends, 6 keystrokes on both, and one confirmed modifier
-    that turned the sprite to its back view and back (`2 switches`).
+    70/66` on both ends, 6 keystrokes on both, and one confirmed modifier,
+    which the screen followed.
 - Build canon's `imprint_dongle` against a change to the broadcaster, the
   payload or their Kconfig before merging it (runbook row 4): CI's check
   builds compile `src/status_broadcaster.c` on a stock central (since canon
@@ -473,17 +481,19 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
   the central waits for a response: a page written from the data callback,
   with more data arriving, hung the device (2026-10-05, twice, not diagnosed).
   Keep `SOC_FLASH_NRF_PARTIAL_ERASE` (the option selects it, the file asserts
-  it): a blocking erase of 51 pages (4.4 s) outlasted the 4 s supervision
-  timeout (2026-10-06); sliced, the same erase takes 11 s and the link holds.
+  it): a blocking erase takes about 86 ms a page, so one of more than about 46
+  pages outlasts the 4 s supervision timeout (2026-10-06); sliced, it takes
+  about 0.22 s a page and the link holds. The rates in the shield's
+  `Kconfig.defconfig` for the link's buffers and interval were measured on
+  2026-10-05 (canon t-fvqx).
 - The sprite room is `sprite_partition` in the shield overlay, 0x80000-0xdffff
   (384 KiB, above it the UF2 bootloader's staging), cut from `code_partition`,
   which ends at 0x80000 (356 KiB): the linker stops an image that would reach
-  the room. A logging sprite build with the receiver is at 96% of it
-  (2026-10-12); if a ZMK bump overflows, a logging build can drop the embedded
-  sprite before the room shrinks; every pack of the user's collection fits the
-  room, the largest 319 KB, the floor for any shrink. The player reads the room
-  in place
-  (memory-mapped flash), so BEGIN freezes it before the erase
+  the room. An embedded pack has what the code leaves (Sizes, in Build: about
+  80 KB with the receiver); if a ZMK bump overflows, a logging build can drop
+  the embedded sprite before the room shrinks; every pack of the user's
+  collection fits the room, the largest 319 KB, the floor for any shrink. The
+  player reads the room in place (memory-mapped flash), so BEGIN freezes it before the erase
   ([src/sprite.c](src/sprite.c)).
 - Change the receiver's protocol or report only with a new `REPORT_VERSION`
   ([src/ble_receiver.c](src/ble_receiver.c)) and the sender's `Report` and
@@ -575,15 +585,39 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
 
 - **The sprite GIF is a personal file, and its name names the subject.** Never
   commit a GIF, a sprite pack, an `.inc`, frames, previews or anything made from
-  one, and never write the user's GIF's path or file name, its number, its
-  subject or the sprite name into a commit, a PR, a doc, a test or a workflow
-  here (the user's collection is the user's; this repository is public). The
-  public sources the Actions route fetches from by default (PokeAPI's two
+  one. Never write the following into a commit message, a PR's title, body or
+  comments, an issue, a release note, a doc, a code comment, a test or a
+  workflow here (the user's collection is the user's; this repository is
+  public):
+  - the user's GIF's path or file name, its number, its place in the rotation,
+    the rotation's range or count, its subject, the sprite name or any of its
+    characters;
+  - anything seen or measured of a sprite the user showed, built or sent: its
+    canvas, ink or margin size, its scale, delays or bits a pixel; the bytes,
+    FLASH, RAM or pool share of its GIF, its pack or its image; its animations,
+    pictures or frames; its colours, the `colours` line, the slot a colour
+    took or the keys it lit; its pack's page count or its erase, transfer or
+    decode time; its image's hash; its name's alphabet, length, marks or
+    rendered width; its rank in the collection;
+  - a line of the sender or of a sprite build, or a device log's line about a
+    sprite or its transfer (`sprite ...`, `begin: ...`, `end: ...`).
+
+  Each of these, matched against the public collection, can narrow which GIF it
+  is. The rotation takes the next number each morning (`Rotation.swift`), so one
+  dated fact also tests guesses at the sprites of the days after it. A hardware
+  note says what the device did (the sprite showed, stepped, fell back). A
+  figure written here is a rate or a range the log is read against (24 kB/s,
+  about 220 ms a page), a figure of the sprite box or of the whole collection
+  (its counts, totals and ratios, its largest pack), or of a GIF a test wrote
+  itself.
+- The public sources the Actions route fetches from by default (PokeAPI's two
   repositories, pinned in `tools/sprite_fetch.py`) are named in the workflow
   and the README (canon t-4555, 2026-11-08): what stays out is which of their
-  files the user shows. `.gitignore` has
-  `*.[gG][iI][fF]` and `*.spk` (`core.ignorecase` is false on this
-  case-sensitive volume). Tests use GIFs they write themselves. The picture ban
+  files the user shows.
+- `.gitignore` has `*.[gG][iI][fF]` and `*.[sS][pP][kK]` (`core.ignorecase` is
+  false on this case-sensitive volume), and `sprite.conf` and `names.csv`, which
+  `tools/sprite_fetch.py` writes beside its GIF wherever `--out` puts them.
+  Tests use GIFs they write themselves. The picture ban
   enforces it (canon t-gm39, 2026-11-08): the hub's `picture-ban` reusable
   (caller `.github/workflows/picture-ban.yml`) fails a PR on a tracked picture by
   name or first bytes (GIF, PNG, JPEG, WebP, BMP), a sprite pack (`.spk`,
@@ -594,6 +628,15 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
   clone beside this one (the hook fails a commit when that clone has moved, and
   says how to reinstall), so a picture never reaches history, where a red PR
   would still leave it.
+- Text of the first item that already reached GitHub is removed where GitHub
+  lets it be. Edit a PR body or a comment, then delete each older revision that
+  holds the text from the edit history on the PR page: a revision stays public
+  until someone with write access deletes it. Fix a tracked file with a commit;
+  the file's history keeps the old text. Leave commit messages as they are, on
+  main and on the PR's own commits under `refs/pull/<n>/head`: main is never
+  rewritten (`commit-lint.yml`), a rewrite would leave those refs, and it would
+  move the commits that canon, the check repository and the template pin. Asking
+  GitHub Support to purge a PR's refs and cached views is the user's call.
 - `CONFIG_BEACON_SPRITE_GIF` takes an absolute path. `build.sh --sprite` copies
   the GIF to `$ZMK_WS/sprite/sprite.gif`, and the build embeds it as
   `build/<image name>/modules/zmk-vfx-beacon/beacon_sprite_pack.inc` (build tree only).
@@ -602,15 +645,27 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
   west prints the whole cmake command line when the configure step fails
   (reproduced 2026-09-29). Of the sprite, the script prints only the GIF's size
   and whether the name is ASCII or katakana, never its length, and CMake its
-  `Sprite:` line of sizes and frames; `--kconfig` refuses
+  `Sprite:` line of sizes and frames. Those lines, `build.log`'s copy of them
+  and a sprite image's FLASH in `images:`, which grows by the pack's size, fall
+  under the first item. `--kconfig` refuses
   `CONFIG_BEACON_SPRITE_*`, and no message echoes a path or a value. `BEACON_SPRITE_NAME` has no Kconfig dependency, so kconfig.py
   never prints it (its help says why).
+- `$ZMK_WS/sprite/` holds the GIF and the name, and a sprite build's directory
+  (`$ZMK_WS/ws/build/<image name>/`; canon's:
+  `~/.cache/zmk-canon/cfgrepo/build/<image name>/`) the pack and the name:
+  `zephyr/.config` and `zephyr/include/generated/zephyr/autoconf.h` carry
+  `CONFIG_BEACON_SPRITE_NAME`'s value, `modules/zmk-vfx-beacon/` holds
+  `beacon_sprite.spk` and `beacon_sprite_pack.inc`, and the image
+  (`zephyr/zmk.{elf,hex,bin,uf2}`, `firmware/prospector-sprite*.uf2`) embeds
+  the pack. Never print these files or paste from them; grep a sprite build's
+  `.config` for named symbols only, as `prospector-sprite.yml` does.
 - CI and `release.yml` build without a sprite or a name, so no release carries
   either. canon builds from a GIF off its repository and derives the name from
   the sender's name dictionary or the file name (`assets/sprite-name.py` there).
 - The katakana font's glyphs are whole blocks (`sprite_pack.KATAKANA_RANGES`),
   never a subset cut to the names in use: a font made of a name's characters
-  would tell the subject. Tests and docs use made-up katakana.
+  would tell the subject. Tests, docs and hardware notes use made-up katakana:
+  a hardware check of a name sends a made-up one.
 
 ## Commits, pull requests, fleet files
 
@@ -618,6 +673,9 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
   ([CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md),
   codes: `glyph emoji`); `glyph lint --range origin/main..HEAD` before pushing,
   `glyph hook install` and the picture ban's hook (Privacy) once per clone.
+- A PR body follows `.github/pull_request_template.md`, its checklist included
+  (`gh pr create --body` skips the template), and ends with the
+  `SetLane-task:` line.
 - Public repository on free Actions minutes: PR gates are deterministic checks
   only (`picture-ban` among them, Privacy); never add a workflow that calls a
   paid API.
