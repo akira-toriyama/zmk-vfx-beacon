@@ -636,8 +636,8 @@ second leaves the front view.
 The sprite draws itself: the player inflates the frame's picture into a
 packed canvas and scales it straight into the display buffer by nearest
 neighbour (`src/sprite.c`), and the panel's SPI runs at 32 MHz. Redrawing a
-sprite shown at about 2x takes 27-51 ms, flush included, and inflating a
-picture of about a fifth of the panel's pixels 6-9 ms; a frame whose picture
+sprite takes 27-51 ms, flush included, and inflating a picture 0.4-0.6 ms per
+1,000 pixels; a frame whose picture
 is already on the canvas costs nothing, and catching up after a slow render
 moves the frame index without decoding. 32 MHz is above the ST7789V data
 sheet's write cycle; should the panel show noise, the fallback is 20 MHz

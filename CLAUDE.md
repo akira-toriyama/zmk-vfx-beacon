@@ -316,8 +316,8 @@ Log lines; the periodic ones come every 60 s, the first a minute after boot:
   side changes in the minute;
   presses × 8 = key steps + frames dropped, up to the queue carried across the
   minute's edge. Renders is what the panel showed (LVGL merges invalidations).
-  A render took 27-51 ms and inflating a picture of about a fifth of the
-  panel's pixels 6-9 ms (hardware 2026-10-06);
+  A render took 27-51 ms and inflating a picture 0.4-0.6 ms per 1,000 pixels
+  (hardware 2026-10-06);
   the pool peaked 4.9 KB above the sprite's block (2026-09-27, 2026-10-06).
 - Screen off (Prospector Dongle): `screen off: no key press for N s` a second
   (the fade) after the last key press went N s back, or N + 1 s after boot

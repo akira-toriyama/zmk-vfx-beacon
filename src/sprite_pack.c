@@ -6,8 +6,8 @@
  * sprite_pack.h. The inflater follows RFC 1951 the way zlib's contrib/puff
  * does (canonical Huffman decoding a bit at a time, no lookup tables): small,
  * and every write is bounds-checked, so erased or foreign flash decodes to an
- * error, never past the canvas. A picture of about a fifth of the panel's
- * pixels inflates in 6-9 ms on the nRF52840. Its tables live in one static
+ * error, never past the canvas. A picture inflates in 0.4-0.6 ms per 1,000
+ * pixels on the nRF52840. Its tables live in one static
  * block: the display work queue is the only caller.
  */
 

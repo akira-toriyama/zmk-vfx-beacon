@@ -10,8 +10,8 @@
  * the display buffer, scaled by nearest neighbour to fill its box. An own
  * player and an own draw rather than lv_gif and lv_image: the widget
  * invalidates on every frame even when nothing changed, has no tempo control,
- * and its software transform cost about 70 of the 105 ms a render of the 2x
- * box took (hardware 2026-09-27/28); and an own format rather than the GIF
+ * and its software transform cost about 70 of the 105 ms a render took
+ * (hardware 2026-09-27/28); and an own format rather than the GIF
  * (docs/sprite-pack.md): no decode to move between frames, the repeated
  * pictures stored once, and 2 bytes a pixel of the pool instead of 5 plus a
  * 16 KiB LZW cache.
