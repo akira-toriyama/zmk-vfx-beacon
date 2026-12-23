@@ -135,6 +135,12 @@ static void print_payloads(const char *what, const struct payload *p, size_t n) 
     printf("\n");
 }
 
+/* Nothing typed for `ms`: once no timer runs, only the clock has to move. */
+static void idle(int64_t ms) {
+    until(sim.now + 1000);
+    sim.start += ms;
+}
+
 /* Ends the sequence, a second after its last event. */
 static void check(const struct payload *want, size_t n) {
     bool same;
@@ -251,7 +257,7 @@ static void modifiers(void) {
     down(1030, LETTER);
     up(1060, LETTER);
     up(1070, LSHIFT);
-    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1280, 0, 2});
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1480, 0, 2});
 
     begin("latch: a short Shift+letter, and the next letter at once");
     press(1000, 10);
@@ -262,7 +268,7 @@ static void modifiers(void) {
     up(1070, LSHIFT);
     press(1080, 12);
     down(1080, LETTER);
-    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1080, LSHIFT, 3}, {1280, 0, 3});
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1080, LSHIFT, 3}, {1480, 0, 3});
 
     begin("latch: the same while the low 32 bits of the uptime wrap");
     sim.start = (INT64_C(1) << 32) - 1100;
@@ -273,7 +279,42 @@ static void modifiers(void) {
     up(1070, LSHIFT);
     press(1080, 12);
     down(1080, LETTER);
-    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1080, LSHIFT, 3}, {1280, 0, 3});
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1080, LSHIFT, 3}, {1480, 0, 3});
+
+    begin("latch: a short Shift+letter, and a letter that does not put off the latch's end");
+    press(1000, 10);
+    down(1000, LSHIFT);
+    press(1030, 11);
+    down(1030, LETTER);
+    up(1070, LSHIFT);
+    press(1350, 12);
+    down(1350, LETTER);
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1350, LSHIFT, 3}, {1480, 0, 3});
+
+    begin("latch: a short Shift+letter, and a short Ctrl+letter before its latch is over");
+    press(1000, 10);
+    down(1000, LSHIFT);
+    press(1030, 11);
+    down(1030, LETTER);
+    up(1070, LSHIFT);
+    press(1100, 12);
+    down(1100, LCTRL);
+    press(1130, 13);
+    down(1130, LETTER);
+    up(1160, LCTRL);
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1100, LSHIFT, 3}, {1130, LSHIFT | LCTRL, 4},
+          {1480, LCTRL, 4}, {1580, 0, 4});
+
+    begin("latch: a short Shift+letter, and the next letter 2^31 ms later");
+    press(1000, 10);
+    down(1000, LSHIFT);
+    press(1030, 11);
+    down(1030, LETTER);
+    up(1070, LSHIFT);
+    idle(INT64_C(1) << 31);
+    press(2100, 12);
+    down(2100, LETTER);
+    SHOWS({1000, 0, 1}, {1030, LSHIFT, 2}, {1480, 0, 2}, {2100, 0, 3});
 
     begin("hold-tap: decided by its timer, its modifier comes late with the stamp of the press");
     press(1000, 10);
@@ -290,6 +331,13 @@ static void modifiers(void) {
     up(1600, LCTRL);
     SHOWS({1000, 0, 1}, {1050, 0, 2}, {1100, LCTRL, 2}, {1600, 0, 2});
 
+    begin("hold-tap: decided by its timer while another modifier's term runs");
+    down(1000, LCTRL);
+    raise_keycode(1150, LALT, true, 950);
+    up(1700, LCTRL);
+    up(1800, LALT);
+    SHOWS({1200, LCTRL, 0}, {1350, LCTRL | LALT, 0}, {1700, LALT, 0}, {1800, 0, 0});
+
     begin("two modifiers, each after its own term");
     down(1000, LCTRL);
     down(1150, LALT);
@@ -302,9 +350,23 @@ static void modifiers(void) {
     down(1060, LCTRL);
     up(1080, LSHIFT);
     down(1120, LALT);
-    up(1700, LCTRL);
-    up(1800, LALT);
-    SHOWS({1260, LCTRL, 0}, {1320, LCTRL | LALT, 0}, {1700, LALT, 0}, {1800, 0, 0});
+    up(1900, LCTRL);
+    up(2000, LALT);
+    SHOWS({1260, LCTRL, 0}, {1320, LCTRL | LALT, 0}, {1900, LALT, 0}, {2000, 0, 0});
+
+    begin("two keys of one modifier: it shows until the second is released");
+    down(1000, LSHIFT);
+    down(1500, LSHIFT);
+    up(1800, LSHIFT);
+    up(2400, LSHIFT);
+    SHOWS({1200, LSHIFT, 0}, {2400, 0, 0});
+
+    begin("two keys of one modifier: its term is the first one's, also when that is released in it");
+    down(1000, LSHIFT);
+    down(1100, LSHIFT);
+    up(1150, LSHIFT);
+    up(1800, LSHIFT);
+    SHOWS({1200, LSHIFT, 0}, {1800, 0, 0});
 
     begin("one keycode of two modifiers");
     down(1000, LCTRL | LSHIFT);
