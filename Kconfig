@@ -62,7 +62,8 @@ config BEACON_SCREEN_OFF
 
 config BEACON_BOOTLOADER_ON_1200_BAUD
     bool "Enter the UF2 bootloader on a 1200 baud touch"
-    depends on USB_CDC_ACM
+    select SERIAL
+    select USB_CDC_ACM
     select RETENTION_BOOT_MODE
     select CDC_ACM_DTE_RATE_CALLBACK_SUPPORT
     help
@@ -80,10 +81,11 @@ config BEACON_BOOTLOADER_ON_1200_BAUD
       BEACON_SCREEN_DUMP takes 2400 baud from this option's rate callback, so
       turning this off turns the screen dump off too.
 
-      The boot mode needs the board's retention support (RETENTION, a
-      zephyr,boot-mode retention area; ZMK's xiao_ble board has both). It is
-      selected rather than depended on, so a board without it fails the
-      Kconfig step instead of silently building without the entry.
+      The entry needs a USB CDC ACM port (an okay zephyr,cdc-acm-uart node, on
+      a device whose USB is on) and the board's retention support (RETENTION
+      and a zephyr,boot-mode retention area); ZMK's xiao_ble board has both.
+      They are selected, not depended on, so a build without one stops at the
+      Kconfig step instead of leaving the entry out.
 
 config BEACON_SCREEN_DUMP
     bool "Send the screen to the host on a 2400 baud touch"
