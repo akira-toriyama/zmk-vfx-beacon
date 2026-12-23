@@ -11,8 +11,8 @@
  * transmits nothing. The sprite receiver (ble_receiver.c) advertises on its
  * own and pauses the scan while a central is connected.
  *
- * Every byte of the payload is read: the prefix, the version, both halves'
- * batteries (0 = no reading), the keystroke counter and the modifiers.
+ * Every byte of the payload is read: the prefix, the version, the channel, both
+ * halves' batteries (0 = no reading), the keystroke counter and the modifiers.
  *
  * - Passive scan: the broadcaster sends the payload in the AD of a
  *   non-connectable, non-scannable ADV_NONCONN_IND (status_broadcaster.c),
@@ -27,14 +27,12 @@
  *   commands a connection, as ZMK's own advertising sends them there. The
  *   broadcaster has a queue of its own for one with every key press
  *   (status_broadcaster.c).
- * - Version filter: a payload counts only with this build's version byte at
- *   this build's length, so across a layout change the screen shows "no data"
- *   rather than wrong numbers.
- * - Any keyboard that sends this payload is accepted (the payload names no
- *   keyboard): one keyboard in range is assumed.
+ * - Filter (beacon_payload_is_ours()): a payload counts only with this build's
+ *   version byte at this build's length, so across a layout change the screen
+ *   shows "no data" rather than wrong numbers, and only on this build's
+ *   channel, CONFIG_BEACON_CHANNEL. The payload names no keyboard: two in range
+ *   on one channel mix.
  */
-
-#include <string.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/gap.h>
@@ -67,11 +65,10 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_ZMK_BLE),
  * very first one does. Five intervals, as sprite_clock.c's MOD_STALE_MS. */
 #define KEYS_GAP_MS (5 * BEACON_PAYLOAD_INTERVAL_MS)
 /* Between payloads no further apart, a larger difference is a counter starting
- * over (a quick reboot, or a second keyboard in range), not typing: that many
- * presses do not fit. Such a payload only sets the new reference too. */
+ * over (a quick reboot, or a second keyboard in range on this channel), not
+ * typing: that many presses do not fit. Such a payload only sets the new
+ * reference too. */
 #define KEYS_DELTA_MAX 32
-
-static const uint8_t payload_prefix[] = {BEACON_PAYLOAD_PREFIX_INIT};
 
 static const struct bt_le_scan_param scan_param = {
     .type = BT_LE_SCAN_TYPE_PASSIVE,
@@ -130,9 +127,8 @@ static void log_stats(struct k_work *work) {
 static bool find_payload(struct bt_data *data, void *user_data) {
     const uint8_t **payload = user_data;
 
-    if (data->type != BT_DATA_MANUFACTURER_DATA || data->data_len != BEACON_PAYLOAD_LEN ||
-        memcmp(data->data, payload_prefix, sizeof(payload_prefix)) != 0 ||
-        data->data[BEACON_PAYLOAD_OFFSET_VERSION] != BEACON_PAYLOAD_VERSION) {
+    if (data->type != BT_DATA_MANUFACTURER_DATA ||
+        !beacon_payload_is_ours(data->data, data->data_len, CONFIG_BEACON_CHANNEL)) {
         return true;
     }
 
