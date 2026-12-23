@@ -17,8 +17,9 @@
 #include <lvgl.h>
 
 #define BEACON_FONT_PKMN_LINE_H 23
-#define BEACON_FONT_PKMN_BASE_LINE 3
 #define BEACON_FONT_PKMN_ABOVE_CELL 6
-#define BEACON_FONT_PKMN_CELL 16
+/* The code points it has, sprite_pack.KATAKANA_RANGES: {first, last}. */
+#define BEACON_FONT_PKMN_RANGES \
+    {{0x2640, 0x2640}, {0x2642, 0x2642}, {0x30A1, 0x30FC}, {0xFF10, 0xFF1A}, {0xFF21, 0xFF3A}}
 
 LV_FONT_DECLARE(beacon_font_pkmn);

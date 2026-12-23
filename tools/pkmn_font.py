@@ -364,8 +364,17 @@ def generated_by(sha):
             % (sha, SCALE, BOLD_PX))
 
 
+def c_ranges():
+    """KATAKANA_RANGES as a C initializer; FontError on a range that is not
+    three bytes of UTF-8, the only length hp_bar.c reads."""
+    for lo, hi in sprite_pack.KATAKANA_RANGES:
+        if lo < 0x800 or hi > 0xFFFF:
+            raise FontError("U+%04X-%04X is outside U+0800-FFFF, which src/hp_bar.c reads" % (lo, hi))
+    return "{%s}" % ", ".join("{0x%04X, 0x%04X}" % r for r in sprite_pack.KATAKANA_RANGES)
+
+
 def header_text(glyphs, sha):
-    line_h, base, above = metrics(glyphs)
+    line_h, _, above = metrics(glyphs)
     return """\
 /*
  * Copyright (c) 2026 akira-toriyama
@@ -384,13 +393,14 @@ def header_text(glyphs, sha):
 #include <lvgl.h>
 
 #define %s_LINE_H %d
-#define %s_BASE_LINE %d
 #define %s_ABOVE_CELL %d
-#define %s_CELL %d
+/* The code points it has, sprite_pack.KATAKANA_RANGES: {first, last}. */
+#define %s_RANGES \\
+    %s
 
 LV_FONT_DECLARE(%s);
-""" % (generated_by(sha), 8 * SCALE, line_h, above, PREFIX, line_h, PREFIX, base, PREFIX, above,
-       PREFIX, 8 * SCALE, FONT)
+""" % (generated_by(sha), 8 * SCALE, line_h, above, PREFIX, line_h, PREFIX, above, PREFIX,
+       c_ranges(), FONT)
 
 
 def source_text(glyphs, sha):

@@ -4,13 +4,12 @@
  * SPDX-License-Identifier: MIT
  *
  * The HP bar (hp_bar.h): one battle-screen HP bar in a dark box along the
- * bottom: "HP", the bar with its value ("65/100") on it and, with a sprite
- * name (CONFIG_BEACON_SPRITE_NAME), the name on the row above; the layout
- * the user picked from twelve trials (canon t-er81), the name moved above
- * the bar on request (2026-10-26). The bar's length and the
- * value are the keyboard's battery as hp_level() maps it. Green, yellow under
- * YELLOW_BELOW, red under RED_BELOW; without a reading an empty track with
- * "--/100" on it, and a grey "HP", value and name without a fresh payload.
+ * bottom: "HP", the bar with its value ("65/100") on it and, with the name
+ * row (hp_bar.h: a named embedded sprite, or the receiver), the playing
+ * sprite's name on the row above. The bar's length and the value are the
+ * keyboard's battery as hp_level() maps it. Green, yellow under YELLOW_BELOW,
+ * red under RED_BELOW; without a reading an empty track with "--/100" on it,
+ * and a grey "HP", value and name without a fresh payload.
  *
  * "HP", the value and an ASCII name are unscii 16: a 16 px cell on a 17 px
  * line (base line 0). Capitals and digits ink rows y+1..y+14 of a label at y
@@ -18,19 +17,21 @@
  * (g, j, p, q, y) and "," ";" "_" reach row y+16. A katakana name is the
  * pkmn font (font_pkmn.h): a 16 px cell, its strokes 3 px (a pixel bolder
  * than the dots), on a 23 px line whose top 6 px are the dakuten rows, the
- * base line 3 px above the bottom, so a label at y inks rows y..y+22 at most
- * and its cell is rows y+6..y+22. A name is one or the other, never mixed
- * (tools/sprite_pack.py check_name), so one byte of 0x80 or above picks the
- * font, and the label's y with it, so that the two cells sit level.
- * "HP" and the bar share ROW_Y (an 8 px gap read as touching on hardware,
- * 2026-09-28); the value is white, centred on the bar, its digits' ink one
- * row above and below the bar. The name is the box's first row (the reason
- * BEACON_HP_BAR_BOX_H depends on it), centred on the box's width: a
- * katakana label at NAME_Y, its dakuten from row 5 and its cell at rows
- * 11..27; an ASCII label at ASCII_NAME_Y, its cell level with the katakana
- * one at rows 11..26 (ink 12..25); the HP row's ink at rows 35..48, seven
- * rows under the katakana ink. No LVGL theme is installed (LV_USE_THEME_*
- * off), so every style is set here.
+ * base line 3 px above the bottom, so a label at y inks rows y..y+22 at most:
+ * its cell is rows y+6..y+21 and the bold's row y+22 is under it. A name
+ * shows in the font that has all of it, printable ASCII in unscii 16 and
+ * katakana (BEACON_FONT_PKMN_RANGES) in pkmn: check_name's rule
+ * (tools/sprite_pack.py), applied again because any sender may write the
+ * sprite room; any other name leaves the row empty. The font picks the
+ * label's y, so that the two cells sit level.
+ * "HP" and the bar share ROW_Y; the value is white, centred on the bar, its
+ * digits' ink one row above and below the bar. The name is the box's first
+ * row (the reason BEACON_HP_BAR_BOX_H depends on it), centred on the box's
+ * width: a katakana label at NAME_Y, its dakuten from row 5, its cell at rows
+ * 11..26 and the bold's row at 27; an ASCII label at ASCII_NAME_Y, its cell
+ * level with the katakana one at rows 11..26 (ink 12..25); the HP row's ink
+ * at rows 35..48, seven rows under the katakana ink. No LVGL theme is
+ * installed (LV_USE_THEME_* off), so every style is set here.
  */
 
 #include <string.h>
@@ -39,6 +40,7 @@
 #include <zephyr/sys/util.h>
 
 #include "hp_bar.h"
+#include "sprite_pack.h"
 
 #define BORDER_PX 2
 #define ROW_Y BEACON_HP_BAR_ROW_Y
@@ -53,9 +55,9 @@
 /* "100/100" is the widest value. */
 #define VALUE_CHARS 7
 #define VALUE_W (VALUE_CHARS * GLYPH_W)
-/* The name's bytes; as unscii cells they stay inside the 252 px content
- * width (a pack's name is never longer; a longer text would be cut). */
-#define NAME_BYTES BEACON_HP_BAR_NAME_BYTES
+/* The pack's name field; as unscii cells its bytes stay inside the 252 px
+ * content width (a longer text would be cut). */
+#define NAME_BYTES SPRITE_PACK_NAME_LEN
 #define YELLOW_BELOW 50
 #define RED_BELOW 20
 
@@ -108,15 +110,50 @@ static lv_color_t name_color(bool dim) {
     return dim ? lv_color_hex(0x606060) : lv_color_hex(0xE0E0E0);
 }
 
+/* The katakana font is linked only with the row (CMakeLists.txt), hence the
+ * #if. */
 #if BEACON_HP_BAR_NAME_ROW
-/* The font is linked only with the row (CMakeLists.txt), hence the #if. */
-static const lv_font_t *name_font(const char *name, size_t len) {
+static bool is_ascii(const char *name, size_t len) {
     for (size_t i = 0; i < len; i++) {
-        if ((unsigned char)name[i] >= 0x80) {
-            return &beacon_font_pkmn;
+        if (name[i] < ' ' || name[i] > '~') {
+            return false;
         }
     }
-    return &lv_font_unscii_16;
+    return true;
+}
+
+/* Every code point of the ranges is three bytes of UTF-8
+ * (tools/pkmn_font.py refuses any other). */
+static bool is_katakana(const char *name, size_t len) {
+    static const uint16_t ranges[][2] = BEACON_FONT_PKMN_RANGES;
+
+    if (len % 3 != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i += 3) {
+        const uint8_t *c = (const uint8_t *)name + i;
+        const uint16_t code = (c[0] & 0x0F) << 12 | (c[1] & 0x3F) << 6 | (c[2] & 0x3F);
+        bool found = false;
+
+        if ((c[0] & 0xF0) != 0xE0 || (c[1] & 0xC0) != 0x80 || (c[2] & 0xC0) != 0x80) {
+            return false;
+        }
+        for (size_t r = 0; r < ARRAY_SIZE(ranges); r++) {
+            found |= ranges[r][0] <= code && code <= ranges[r][1];
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The font that has every character of name, NULL when neither has. */
+static const lv_font_t *name_font(const char *name, size_t len) {
+    if (is_ascii(name, len)) {
+        return &lv_font_unscii_16;
+    }
+    return is_katakana(name, len) ? &beacon_font_pkmn : NULL;
 }
 #endif
 
@@ -181,9 +218,8 @@ void beacon_hp_bar_create(lv_obj_t *parent, int32_t screen_w) {
 
     hp.name = NULL;
     if (BEACON_HP_BAR_NAME_ROW) {
-        /* One row across the content width, the text centred (the user's
-         * pick, 2026-10-26); the user accepted that a longer name is cut
-         * (2026-09-28). Empty until a pack names itself. */
+        /* One row across the content width, the text centred. Empty until a
+         * pack names itself. */
         hp.name = lv_label_create(box);
         lv_obj_set_style_text_font(hp.name, &lv_font_unscii_16, 0);
         lv_obj_set_style_text_color(hp.name, name_color(hp.dim), 0);
@@ -201,10 +237,14 @@ void beacon_hp_bar_set_name(const char *name, size_t len) {
         return;
     }
     len = MIN(len, (size_t)NAME_BYTES);
+    const lv_font_t *font = name_font(name, len);
+
+    if (font == NULL) {
+        font = &lv_font_unscii_16;
+        len = 0;
+    }
     memcpy(hp.name_text, name, len);
     hp.name_text[len] = '\0';
-    const lv_font_t *font = name_font(hp.name_text, len);
-
     lv_obj_set_style_text_font(hp.name, font, 0);
     lv_obj_set_y(hp.name, font == &beacon_font_pkmn ? NAME_Y : ASCII_NAME_Y);
     /* Set again: the label measures the text when it is set. */
