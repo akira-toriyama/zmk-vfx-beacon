@@ -1,1 +1,3 @@
 s/^d_04: .*observed (.*)/\1/p
+s/^d_02: .*\[Connected\].*/a host that does not pair connected/p
+s/^d_05: .*Pairing complete.*/another host paired/p
