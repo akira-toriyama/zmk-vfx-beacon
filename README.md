@@ -458,7 +458,8 @@ Three routes, by what you have (Then, as you want them: a sprite, above):
   The first fetches the number's GIF as `<dir>/sprite.gif` and writes the GIF's
   path and the sprite's name into `<dir>/sprite.conf`, which the second embeds.
   `--lang ja` gives the katakana name, as the sender does; the Actions route's
-  repository inputs are flags of the same names. Keep `<dir>` outside every
+  repository inputs are flags too, written `--sprites-repo` for `sprites_repo` and
+  so on. Keep `<dir>` outside every
   repository (a clone of this one ignores the files the tool writes there), and
   keep both commands' output out of anything public: it can point to the GIF
   (Limits, below).
@@ -925,7 +926,7 @@ Limits:
   CMake's `Sprite:` line and the image's FLASH use can name a GIF of a public
   collection to someone who has it, and the name's alphabet says whether its
   katakana name fit. So keep the build's output out of anything public, like the
-  sender's lines (The sprite sender, below). The release's image has no embedded
+  sender's lines (The sprite sender, below). The default image has no embedded
   sprite and no name: it shows the sprite received last, or none.
 - A received pack is held to the box and the pool too, when the device opens it.
   It refuses one that exceeds either or breaks a rule of the format (The sprite
@@ -1092,7 +1093,7 @@ without the key, the name is the GIF's number. The log says which alphabet
 its length or whether an ASCII name is the number.
 
 The device that a run connects to is the one that `--device` names, else the
-`device` of `sender.json`, else the only one in range:
+`device` of `sender.json`, which `daily` alone reads, else the only one in range:
 
 - **Named**, the run connects as soon as it hears that device, and to no other.
 - **Not named**, it goes on listening for 30 seconds after the first Prospector
@@ -1119,7 +1120,7 @@ costs one day. The exit code of `daily` says how it ended:
 | --- | --- | --- |
 | 0 | The device shows the pack. | The next GIF. |
 | 1, before the state is written | The config, the collection or the names CSV cannot be read, no GIF is in the range, Bluetooth is not allowed, or the state cannot be written. | The same GIF. |
-| 1, after it | The GIF does not convert, Bluetooth is off, no device was heard, or not the named one, two were heard and none is named, the connection failed, or the device refused the transfer (the ninth in 24 hours, for one) or the pack. | The next GIF. |
+| 1, after it | The GIF does not convert, the Bluetooth dialog of a first run is refused or not answered, Bluetooth is off, no device was heard, or not the named one, two were heard and none is named, the connection failed, or the device refused the transfer (the ninth in 24 hours, for one) or the pack. | The next GIF. |
 | 2 | Bad usage, a config error, or a names CSV that is not PokeAPI's. | The same GIF. |
 
 A run that fails before the transfer begins leaves the sprite that was playing.
