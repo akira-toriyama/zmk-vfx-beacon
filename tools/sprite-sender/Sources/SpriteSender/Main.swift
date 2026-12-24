@@ -8,7 +8,7 @@ import SpriteSenderCore
 ///       with its back view when the config has one, named by
 ///       tools/name_dictionary.py when the config names its CSV, else after its
 ///       number (SpriteSenderCore.SpriteName), and sent to the device: the one
-///       --device names, else the config's, else the only one in range
+///       --device names, else the config's, else the only one heard
 ///       (SpriteSenderCore.Discovery).
 ///       --dry-run packs and prints the sizes but moves no state and sends
 ///       nothing.
@@ -17,9 +17,9 @@ import SpriteSenderCore
 ///   sprite-sender report [--device <identifier>]
 ///       Connect, print the device's report as one line on stdout, leave.
 ///   sprite-sender list
-///       The Prospector Dongles in range, one line each on stdout: the
-///       identifier this Mac knows the device by, and the signal's strength.
-///       It connects to none.
+///       Listen for a minute and print each Prospector Dongle heard, one line
+///       on stdout as soon as it is: the identifier this Mac knows the device
+///       by, and the signal's strength. It connects to none.
 ///   sprite-sender colours --config <sender.json> [--count N]
 ///       The colours the sprite on the device shows most, from the GIF the
 ///       state names (the one tried last) and its back view when the

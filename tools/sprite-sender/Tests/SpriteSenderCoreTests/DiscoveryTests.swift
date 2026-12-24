@@ -4,42 +4,35 @@ import XCTest
 
 final class DiscoveryTests: XCTestCase {
     private let a = UUID(), b = UUID(), c = UUID()
+    private let howToName = "`sprite-sender list` prints the identifiers in range, for --device or the config's device"
 
-    func testTheOnlyOneInRangeIsConnectedToAfterListening() throws {
+    func testTheOnlyOneInRangeIsConnectedToAfterListening() {
         var d = Discovery()
         XCTAssertEqual(d.hear(a), .listen)
-        XCTAssertEqual(d.hear(a), .scan, "reported again, it neither counts twice nor starts the listening over")
-        XCTAssertEqual(try d.only(), a)
+        XCTAssertEqual(d.hear(a), .scan, "reported again, it is no second one and does not start the listening over")
     }
 
     func testTwoInRangeAndNoneNamedConnectToNone() {
         var d = Discovery()
         XCTAssertEqual(d.hear(a), .listen)
-        XCTAssertEqual(d.hear(b), .scan)
-        XCTAssertThrowsError(try d.only()) {
-            XCTAssertEqual($0 as? Discovery.Several, .init(count: 2))
-            XCTAssertEqual("\($0)", "2 Prospector Dongles in range and none named, so none was connected to: "
-                           + "`sprite-sender list` prints the identifiers in range, for --device or the config's device")
-        }
-        XCTAssertEqual(d.hear(c), .scan)
-        XCTAssertThrowsError(try d.only()) { XCTAssertEqual($0 as? Discovery.Several, .init(count: 3)) }
-        XCTAssertEqual(d.heard, [a, b, c], "what `list` prints")
+        XCTAssertEqual(d.hear(a), .scan)
+        XCTAssertEqual(d.hear(b), .refuse)
+        XCTAssertEqual(Discovery.several, "more than one Prospector Dongle in range and none named, so none was connected to: \(howToName)")
     }
 
     func testTheOneNamedIsConnectedToAtOnceAndNoOther() {
         var first = Discovery(wanted: a)
-        XCTAssertEqual(first.hear(a), .connect(a))
-        var second = Discovery(wanted: a)
-        XCTAssertEqual(second.hear(b), .scan)
-        XCTAssertEqual(second.hear(c), .scan)
-        XCTAssertEqual(second.hear(a), .connect(a))
+        XCTAssertEqual(first.hear(a), .connect)
+        var last = Discovery(wanted: a)
+        XCTAssertEqual(last.hear(b), .scan)
+        XCTAssertEqual(last.hear(c), .scan)
+        XCTAssertEqual(last.hear(a), .connect)
     }
 
     func testAScanThatRanOutSaysWhatItHeard() {
         XCTAssertEqual(Discovery().notFound, "no Prospector Dongle found")
         var d = Discovery(wanted: a)
         XCTAssertEqual(d.notFound, "the Prospector Dongle named was not found, nor any other")
-        let howToName = "`sprite-sender list` prints the identifiers in range, for --device or the config's device"
         _ = d.hear(b)
         XCTAssertEqual(d.notFound, "the Prospector Dongle named was not found, but 1 other was: \(howToName)")
         _ = d.hear(c)

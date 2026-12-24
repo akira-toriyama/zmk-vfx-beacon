@@ -6,7 +6,7 @@ import SpriteSenderCore
 /// src/ble_receiver.c, the protocol in its header): find the one to connect to
 /// among those that advertise its service UUID (Discovery), read the report,
 /// wait for the 15 ms interval the device asks for, BEGIN / pages with COMMIT /
-/// END, read the report, disconnect. `list` prints what it heard and never
+/// END, read the report, disconnect. `list` prints what it hears and never
 /// connects. Runs on the main queue (CoreBluetooth's delegate queue nil) under
 /// dispatchMain(), and ends the process: there is one transfer a run. The
 /// target compiles in Swift 5 language mode (Package.swift): CoreBluetooth's
@@ -20,9 +20,11 @@ final class Sender: NSObject {
     /// The first run waits for the user to answer macOS's Bluetooth
     /// permission dialog; the scan deadline runs from poweredOn, after it.
     static let authorizationSeconds = 600.0
-    /// A device that advertises once a second is found within a few seconds;
-    /// one that is off never is.
+    /// One in range is heard in this time (the numbers at
+    /// Discovery.listenSeconds), one that is off never is.
     static let scanSeconds = 30.0
+    /// Longer than a run listens: what `list` misses, a person takes to be absent.
+    static let listSeconds = 60.0
     /// Connecting, discovering the service and the interval wait.
     static let connectSeconds = 20.0
     /// A pack takes about a tenth of a second a KB: a full room about 40 s.
@@ -34,7 +36,7 @@ final class Sender: NSObject {
     static let intervalPollSeconds = 0.5
 
     enum Job {
-        /// Print the identifiers of the Prospector Dongles in range, one a line.
+        /// Print each Prospector Dongle heard in listSeconds.
         case list
         /// Print the device's report.
         case report
@@ -43,9 +45,7 @@ final class Sender: NSObject {
 
     private var central: CBCentralManager!
     private var discovery: Discovery
-    /// Every device heard, held here: CoreBluetooth lets go of one that no one
-    /// holds, and connecting to it then fails.
-    private var found: [UUID: (peripheral: CBPeripheral, rssi: NSNumber)] = [:]
+    private var found: Set<UUID> = []
     /// The device the run connects to; nil while it looks for one.
     private var peripheral: CBPeripheral?
     private var control: CBCharacteristic?
@@ -130,22 +130,7 @@ final class Sender: NSObject {
 
     // MARK: the device
 
-    private func listened() {
-        if case .list = job {
-            for identifier in discovery.heard {
-                print("\(identifier) rssi=\(found[identifier]!.rssi)")
-            }
-            Exit.ok()
-        }
-        do {
-            connect(to: try discovery.only())
-        } catch {
-            Exit.failure("\(error)")
-        }
-    }
-
-    private func connect(to identifier: UUID) {
-        let peripheral = found[identifier]!.peripheral
+    private func connect(to peripheral: CBPeripheral) {
         arm(seconds: Self.connectSeconds, "the connection or the service discovery did not finish")
         self.peripheral = peripheral
         peripheral.delegate = self
@@ -248,7 +233,14 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
         case .poweredOn:
             // Bluetooth can reset during the scan: what was heard before is void.
             discovery = Discovery(wanted: discovery.wanted)
-            arm(seconds: Self.scanSeconds, self.discovery.notFound)
+            if case .list = job {
+                after(seconds: Self.listSeconds) {
+                    if self.found.isEmpty { Exit.failure(self.discovery.notFound) }
+                    Exit.ok()
+                }
+            } else {
+                arm(seconds: Self.scanSeconds, self.discovery.notFound)
+            }
             central.scanForPeripherals(withServices: [Self.serviceUUID])
         case .unauthorized:
             Exit.failure(Self.notAllowed)
@@ -264,17 +256,26 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard self.peripheral == nil else { return }
-        if found[peripheral.identifier] == nil {
+        let isNew = found.insert(peripheral.identifier).inserted
+        if isNew {
             Log.line("found rssi=\(RSSI) after \(elapsed(started)) s")
         }
-        found[peripheral.identifier] = (peripheral, RSSI)
+        if case .list = job {
+            if isNew {
+                print("\(peripheral.identifier) rssi=\(RSSI)")
+                fflush(stdout)
+            }
+            return
+        }
         switch discovery.hear(peripheral.identifier) {
         case .scan:
             break
         case .listen:
-            after(seconds: Discovery.listenSeconds) { self.listened() }
-        case .connect(let identifier):
-            connect(to: identifier)
+            after(seconds: Discovery.listenSeconds) { self.connect(to: peripheral) }
+        case .connect:
+            connect(to: peripheral)
+        case .refuse:
+            Exit.failure(Discovery.several)
         }
     }
 
