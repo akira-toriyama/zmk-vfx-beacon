@@ -1345,9 +1345,9 @@ with a keyboard built from that release's tag (The least, step 1).
 The one keyboard this module has run on is the Cyboard Imprint of
 [akira-toriyama/canon](https://github.com/akira-toriyama/canon), through its
 Imprint Dongle, the split central whose config carries the real conf and pins
-this module by commit; what was seen on its hardware, and when, is in
-[CLAUDE.md](CLAUDE.md). Its repository has worked examples of what this README
-leaves to you:
+this module by commit; what was seen on its hardware, and when, is the hardware
+record in [CLAUDE.md](CLAUDE.md). Its repository has worked examples of what this
+README leaves to you:
 
 - [config/imprint_dongle.conf](https://github.com/akira-toriyama/canon/blob/main/config/imprint_dongle.conf)
   has the broadcaster and the halves' batteries on a dongle, beside lines that

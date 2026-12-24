@@ -149,7 +149,7 @@ BUILD_ASSERT(CONFIG_BT_EXT_ADV_MAX_ADV_SET >= 2,
 #define RETRY_MS 500
 #define LOG_PERIOD_MS 60000
 /* From a connection to ZMK's second start, and between tries. The first try
- * was enough at every connection simulated (scripts/ble-sim, 2026-12-23). */
+ * was enough at every connection simulated (scripts/ble-sim). */
 #define ZMK_ADV_RESTART_MS 100
 #define STACK_SIZE 1536
 /* The payload's battery bytes: [0] the left, [1] the right (header). */

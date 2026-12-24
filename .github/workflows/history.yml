@@ -1,0 +1,55 @@
+name: History
+
+# The files say how things are, for a reader who has only this repository. How
+# they came to be is in the commits, and what was seen on hardware, with its
+# date, in CLAUDE.md. So a line fails that has
+#   - the id of a task or an epic on the maintainer's board,
+#   - a date, or
+#   - the maintainer's keyboard repository by its bare name: its full name,
+#     owner first, is a link that a reader can follow.
+# A line with a full commit SHA passes: the date beside a pin is the commit's.
+on:
+  # push only on main: a PR branch is checked once, through pull_request.
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Lint-only, never pushes.
+          persist-credentials: false
+      - name: Look for task ids, dates and the bare name
+        run: |
+          set -euo pipefail
+          sha='\b[0-9a-f]{40}\b'
+          id='\b[te]-[a-z0-9]{4}\b'
+          date='\b20[0-9]{2}-(0[1-9]|1[0-2])(-[0-9]{2})?\b'
+          name='(?<!akira-toriyama/)\bcanon\b'
+          # Besides CLAUDE.md: glyph.toml, whose patterns take an id off a
+          # commit's subject, and the files that fleet-sync overwrites, which
+          # say so in their first line or are named here (Vale's come when
+          # fleet-sync no longer holds them back from this repository).
+          skip=(':!CLAUDE.md' ':!glyph.toml' ':!docs/commit-convention.md'
+            ':!.github/textlint.yml' ':!.vale.ini' ':!.github/vale')
+          while IFS= read -r file; do
+            skip+=(":!$file")
+          done < <(git grep -lE '^# Canonical .*managed by fleet-sync')
+          rc=0
+          git grep -nIP "^(?!.*$sha).*($id|$date|$name)" -- . "${skip[@]}" || rc=$?
+          case "$rc" in
+            0)
+              echo "::error::the lines above have a task id, a date or a bare repository name: say how things are, and leave the history to the commit message (.github/workflows/history.yml)"
+              exit 1
+              ;;
+            1) echo "no line has one" ;;
+            *) exit "$rc" ;;
+          esac

@@ -3,7 +3,7 @@
 #
 # The ignores below are a gap in actionlint's model of the `job` context, not
 # lints being dodged: `job.workflow_repository` and `job.workflow_sha` are
-# documented properties (runner v2.334.0, 2026-04) naming the repository and
+# documented properties (since runner v2.334.0) naming the repository and
 # the resolved commit of the workflow file that defines the current job — for
 # a reusable workflow, itself. prospector-sprite.yml checks this repository
 # out with them at exactly the commit the caller pinned (the hub's
