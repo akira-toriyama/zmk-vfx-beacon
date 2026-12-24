@@ -20,8 +20,8 @@ final class Sender: NSObject {
     /// The first run waits for the user to answer macOS's Bluetooth
     /// permission dialog; the scan deadline runs from poweredOn, after it.
     static let authorizationSeconds = 600.0
-    /// One in range is heard in this time (the numbers at
-    /// Discovery.listenSeconds), one that is off never is.
+    /// Every scan measured heard the one in range in this time, the slowest
+    /// just before its end (Discovery.listenSeconds); one that is off never is.
     static let scanSeconds = 30.0
     /// Longer than a run listens: what `list` misses, a person takes to be absent.
     static let listSeconds = 60.0
@@ -242,6 +242,9 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
                 arm(seconds: Self.scanSeconds, self.discovery.notFound)
             }
             central.scanForPeripherals(withServices: [Self.serviceUUID])
+        case .resetting:
+            // Else the listening would end in a connect to a device this voids.
+            if peripheral == nil { arm(seconds: Self.scanSeconds, "Bluetooth did not come back from a reset") }
         case .unauthorized:
             Exit.failure(Self.notAllowed)
         case .poweredOff:
