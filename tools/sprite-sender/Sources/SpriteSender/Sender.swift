@@ -20,10 +20,11 @@ final class Sender: NSObject {
     /// The first run waits for the user to answer macOS's Bluetooth
     /// permission dialog; the scan deadline runs from poweredOn, after it.
     static let authorizationSeconds = 600.0
-    /// Every scan measured heard the one in range in this time, the slowest
-    /// just before its end (Discovery.listenSeconds); one that is off never is.
-    static let scanSeconds = 30.0
-    /// Longer than a run listens: what `list` misses, a person takes to be absent.
+    /// Twice what the slowest scan measured took to hear the one in range
+    /// (Discovery.listenSeconds). Longer costs only the wait for one that is off.
+    static let scanSeconds = 60.0
+    /// Longer than a run listens for a second one (Discovery.listenSeconds): what
+    /// `list` misses, a person takes to be absent.
     static let listSeconds = 60.0
     /// Connecting, discovering the service and the interval wait.
     static let connectSeconds = 20.0
