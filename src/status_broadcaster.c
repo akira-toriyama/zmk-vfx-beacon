@@ -1,3 +1,4 @@
+// measurement only: a comment
 /*
  * Copyright (c) 2026 akira-toriyama
  *
