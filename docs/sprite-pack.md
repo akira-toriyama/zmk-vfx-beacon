@@ -109,3 +109,5 @@ receiver compares before it hands the sprite room to the player.
 - `tools/test_sprite_pack.py` covers the same rules on GIFs it writes itself
   (`python3 -m unittest discover tools`); the GIFs above are personal files
   and never enter the repository or CI.
+
+<!-- a throwaway line -->
