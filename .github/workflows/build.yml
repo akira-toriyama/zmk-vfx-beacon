@@ -70,16 +70,41 @@ jobs:
               f.write(f'CONFIG_BEACON_SPRITE_GIF="{out}/sprite.gif"\nCONFIG_BEACON_SPRITE_NAME="MADE UP"\n')
           EOF
 
-      - name: West init + update (ZMK @ main)
+      # As in zmk-build.yml, whose build job saves the cache.
+      - name: Clone ZMK @ main
+        id: zmk
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/ws"
-          "$GITHUB_WORKSPACE/scripts/zmk-west.sh" update --fetch-opt=--filter=tree:0
+          ws="$RUNNER_TEMP/ws"
+          git clone --quiet --filter=tree:0 https://github.com/zmkfirmware/zmk "$ws/zmk"
+          manifest="$(sha256sum "$ws/zmk/app/west.yml" | cut -c1-16)"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          echo "WS=$ws" >> "$GITHUB_ENV"
+
+      - name: Restore Zephyr and the modules
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ env.WS }}/zephyr
+            ${{ env.WS }}/modules
+            ${{ env.WS }}/optional
+          key: west-${{ steps.zmk.outputs.manifest }}
+          restore-keys: west-
+
+      - name: West init + update (ZMK @ main)
+        env:
+          RESTORED: ${{ steps.cache.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          cd "$WS"
+          if [ -z "$RESTORED" ]; then rm -rf zephyr modules optional; fi
+          "$GITHUB_WORKSPACE/scripts/zmk-west.sh" update --fetch=smart --fetch-opt=--filter=tree:0
 
       # Fails too when a line of the two confs did not take, or the image has no
       # sprite (scripts/zmk-west.sh).
       - name: Build firmware
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/ws"
+          cd "$WS"
           "$GITHUB_WORKSPACE/scripts/zmk-west.sh" build xiao_ble/nrf52840/zmk prospector -sprite "$RUNNER_TEMP/sprite/sprite.conf"

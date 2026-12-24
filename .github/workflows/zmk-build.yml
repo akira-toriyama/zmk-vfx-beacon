@@ -63,21 +63,68 @@ jobs:
           # Build-only: west and the build write locally, never push.
           persist-credentials: false
 
-      # The summary line names the commits this job builds. From a green run on
-      # main it is a pair that a config can pin when a later ZMK main breaks its
-      # build; a pull request's run names GitHub's test merge, not a commit of
-      # main.
-      - name: West init + update (ZMK @ main)
+      # ZMK first and alone: its manifest names everything else that the
+      # workspace holds, and so the cache.
+      - name: Clone ZMK @ main
+        id: zmk
         run: |
           set -euo pipefail
           ws="$RUNNER_TEMP/ws"
           mkdir -p "$ws"
           cp -R config "$ws/config"
-          cd "$ws"
-          "$GITHUB_WORKSPACE/scripts/zmk-west.sh" update --fetch-opt=--filter=tree:0
+          git clone --quiet --filter=tree:0 https://github.com/zmkfirmware/zmk "$ws/zmk"
+          manifest="$(sha256sum "$ws/zmk/app/west.yml" | cut -c1-16)"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          # runner.temp is the host's path in a container job.
+          echo "WS=$ws" >> "$GITHUB_ENV"
+
+      # For speed only: west update below brings whatever comes out of it, or
+      # nothing, to the commits of ZMK's manifest. The sprite job of build.yml
+      # restores it too. ble-sim.yml has a cache of its own, with BabbleSim.
+      - name: Restore Zephyr and the modules
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ env.WS }}/zephyr
+            ${{ env.WS }}/modules
+            ${{ env.WS }}/optional
+          key: west-${{ steps.zmk.outputs.manifest }}
+          restore-keys: west-
+
+      # A restore that fails halfway only warns, and leaves what it unpacked:
+      # west would keep the missing files as local deletions.
+      #
+      # smart: no fetch for a commit that the cache already has.
+      #
+      # The summary line names the commits this job builds. From a green run on
+      # main it is a pair that a config can pin when a later ZMK main breaks its
+      # build; a pull request's run names GitHub's test merge, not a commit of
+      # main.
+      - name: West init + update (ZMK @ main)
+        env:
+          RESTORED: ${{ steps.cache.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          cd "$WS"
+          if [ -z "$RESTORED" ]; then rm -rf zephyr modules optional; fi
+          "$GITHUB_WORKSPACE/scripts/zmk-west.sh" update --fetch=smart --fetch-opt=--filter=tree:0
           zmk="$(git -C zmk rev-parse HEAD)"
           module="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
           echo "This job builds ZMK $zmk with zmk-vfx-beacon $module" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Before the build touches the trees. Only on main: every pull request can
+      # read main's cache, and one that a pull request saved only its own runs
+      # could read. One leg is enough, as all of them hold the same trees.
+      - name: Save Zephyr and the modules
+        if: github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ env.WS }}/zephyr
+            ${{ env.WS }}/modules
+            ${{ env.WS }}/optional
+          key: west-${{ steps.zmk.outputs.manifest }}
 
       # Fails too when a setting of the shield or of config/<shield>.conf did not
       # take (scripts/zmk-west.sh).
@@ -87,7 +134,7 @@ jobs:
           SHIELD: ${{ matrix.shield }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/ws"
+          cd "$WS"
           "$GITHUB_WORKSPACE/scripts/zmk-west.sh" build "$BOARD" "$SHIELD" ""
           cp "build/$SHIELD/zephyr/zmk.uf2" "$GITHUB_WORKSPACE/$SHIELD.uf2"
 
