@@ -3,17 +3,23 @@ import SpriteSenderCore
 
 /// sprite-sender: the Mac side of the Prospector Dongle's daily sprite swap.
 ///
-///   sprite-sender daily --config <sender.json> [--dry-run]
+///   sprite-sender daily --config <sender.json> [--device <identifier>] [--dry-run]
 ///       The next GIF of the rotation (SpriteSenderCore.Rotation), packed
 ///       with its back view when the config has one, named by
 ///       tools/name_dictionary.py when the config names its CSV, else after its
-///       number (SpriteSenderCore.SpriteName), and sent to the device.
+///       number (SpriteSenderCore.SpriteName), and sent to the device: the one
+///       --device names, else the config's, else the only one heard
+///       (SpriteSenderCore.Discovery).
 ///       --dry-run packs and prints the sizes but moves no state and sends
 ///       nothing.
-///   sprite-sender send <pack.spk>
+///   sprite-sender send <pack.spk> [--device <identifier>]
 ///       One pack as it is: the hardware check.
-///   sprite-sender report
+///   sprite-sender report [--device <identifier>]
 ///       Connect, print the device's report as one line on stdout, leave.
+///   sprite-sender list
+///       Listen for a minute and print each Prospector Dongle heard, one line
+///       on stdout as soon as it is: the identifier this Mac knows the device
+///       by, and the signal's strength. It connects to none.
 ///   sprite-sender colours --config <sender.json> [--count N]
 ///       The colours the sprite on the device shows most, from the GIF the
 ///       state names (the one tried last) and its back view when the
@@ -50,15 +56,17 @@ enum Main {
         case .version:
             print("sprite-sender \(version)")
             Exit.ok()
-        case .daily(let config, let dryRun):
-            daily(configPath: config, dryRun: dryRun)
-        case .send(let path):
+        case .daily(let config, let device, let dryRun):
+            daily(configPath: config, device: device, dryRun: dryRun)
+        case .send(let path, let device):
             guard let pack = FileManager.default.contents(atPath: path), !pack.isEmpty else {
                 Exit.usage("cannot read the pack")
             }
-            Sender(payload: pack).run()
-        case .report:
-            Sender(payload: nil).run()
+            Sender(.send(pack: pack), device: device).run()
+        case .report(let device):
+            Sender(.report, device: device).run()
+        case .list:
+            Sender(.list).run()
         case .colours(let config, let count):
             colours(configPath: config, count: count)
         }
@@ -77,7 +85,7 @@ enum Main {
         }
     }
 
-    static func daily(configPath: String, dryRun: Bool) -> Never {
+    static func daily(configPath: String, device: UUID?, dryRun: Bool) -> Never {
         let config = config(at: configPath)
         let fm = FileManager.default
         let entries: [String]
@@ -121,7 +129,7 @@ enum Main {
         if dryRun {
             Exit.ok()
         }
-        Sender(payload: pack).run()
+        Sender(.send(pack: pack), device: device ?? config.device).run()
     }
 
     /// The GIF the state names is the sprite on the device only after a daily

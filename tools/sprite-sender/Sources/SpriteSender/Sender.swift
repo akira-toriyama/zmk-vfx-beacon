@@ -3,13 +3,15 @@ import Foundation
 import SpriteSenderCore
 
 /// One connection to the Prospector Dongle's sprite receiver (zmk-vfx-beacon
-/// src/ble_receiver.c, the protocol in its header): find it by its service
-/// UUID, read the report, wait for the 15 ms interval the device asks for,
-/// BEGIN / pages with COMMIT / END, read the report, disconnect. Runs on the
-/// main queue (CoreBluetooth's delegate queue nil) under dispatchMain(), and
-/// ends the process: there is one transfer a run. The target compiles in
-/// Swift 5 language mode (Package.swift): CoreBluetooth's delegate types are
-/// not Sendable, and every callback lands on the one queue anyway.
+/// src/ble_receiver.c, the protocol in its header): find the one to connect to
+/// among those that advertise its service UUID (Discovery), read the report,
+/// wait for the 15 ms interval the device asks for, BEGIN / pages with COMMIT /
+/// END, read the report, disconnect. `list` prints what it hears and never
+/// connects. Runs on the main queue (CoreBluetooth's delegate queue nil) under
+/// dispatchMain(), and ends the process: there is one transfer a run. The
+/// target compiles in Swift 5 language mode (Package.swift): CoreBluetooth's
+/// delegate types are not Sendable, and every callback lands on the one queue
+/// anyway.
 final class Sender: NSObject {
     static let serviceUUID = CBUUID(string: "B5E1C0DE-7A3F-4C1B-9D2E-0F51A9C3E700")
     static let controlUUID = CBUUID(string: "B5E1C0DE-7A3F-4C1B-9D2E-0F51A9C3E701")
@@ -18,9 +20,11 @@ final class Sender: NSObject {
     /// The first run waits for the user to answer macOS's Bluetooth
     /// permission dialog; the scan deadline runs from poweredOn, after it.
     static let authorizationSeconds = 600.0
-    /// A device that advertises once a second is found within a few seconds;
-    /// one that is off never is.
+    /// Every scan measured heard the one in range in this time, the slowest
+    /// just before its end (Discovery.listenSeconds); one that is off never is.
     static let scanSeconds = 30.0
+    /// Longer than a run listens: what `list` misses, a person takes to be absent.
+    static let listSeconds = 60.0
     /// Connecting, discovering the service and the interval wait.
     static let connectSeconds = 20.0
     /// A pack takes about a tenth of a second a KB: a full room about 40 s.
@@ -31,11 +35,25 @@ final class Sender: NSObject {
     static let intervalTries = 10
     static let intervalPollSeconds = 0.5
 
+    enum Job {
+        /// Print each Prospector Dongle heard in listSeconds.
+        case list
+        /// Print the device's report.
+        case report
+        case send(pack: Data)
+    }
+
     private var central: CBCentralManager!
+    private var discovery: Discovery
+    private var found: Set<UUID> = []
+    /// The device the run connects to; nil while it looks for one.
     private var peripheral: CBPeripheral?
     private var control: CBCharacteristic?
     private var data: CBCharacteristic?
-    private let payload: Data?
+    private let job: Job
+    private var payload: Data? {
+        if case .send(let pack) = job { pack } else { nil }
+    }
     private var steps: [Transfer.Step] = []
     private var sending = false
     private var finished = false
@@ -47,9 +65,10 @@ final class Sender: NSObject {
     private var beginAt = Date()
     private var deadline: DispatchWorkItem?
 
-    /// nil: connect, read the report, print it on stdout, leave.
-    init(payload: Data?) {
-        self.payload = payload
+    /// `device` nil: the only Prospector Dongle in range.
+    init(_ job: Job, device: UUID? = nil) {
+        self.job = job
+        discovery = Discovery(wanted: device)
         super.init()
     }
 
@@ -73,9 +92,14 @@ final class Sender: NSObject {
         dispatchMain()
     }
 
-    private func arm(seconds: Double, _ message: String) {
+    private func arm(seconds: Double, _ message: @escaping @autoclosure () -> String) {
+        after(seconds: seconds) { Exit.failure("timeout after \(Int(seconds)) s: \(message())") }
+    }
+
+    /// The one deadline there is: the next replaces it.
+    private func after(seconds: Double, _ then: @escaping () -> Void) {
         deadline?.cancel()
-        let item = DispatchWorkItem { Exit.failure("timeout after \(Int(seconds)) s: \(message)") }
+        let item = DispatchWorkItem(block: then)
         deadline = item
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
     }
@@ -103,6 +127,16 @@ final class Sender: NSObject {
     }
 
     private var exitCode: Int32 = 1
+
+    // MARK: the device
+
+    private func connect(to peripheral: CBPeripheral) {
+        arm(seconds: Self.connectSeconds, "the connection or the service discovery did not finish")
+        self.peripheral = peripheral
+        peripheral.delegate = self
+        central.stopScan()
+        central.connect(peripheral)
+    }
 
     // MARK: the transfer
 
@@ -197,8 +231,20 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         switch central.state {
         case .poweredOn:
-            arm(seconds: Self.scanSeconds, "no Prospector Dongle found")
+            // Bluetooth can reset during the scan: what was heard before is void.
+            discovery = Discovery(wanted: discovery.wanted)
+            if case .list = job {
+                after(seconds: Self.listSeconds) {
+                    if self.found.isEmpty { Exit.failure(self.discovery.notFound) }
+                    Exit.ok()
+                }
+            } else {
+                arm(seconds: Self.scanSeconds, self.discovery.notFound)
+            }
             central.scanForPeripherals(withServices: [Self.serviceUUID])
+        case .resetting:
+            // Else the listening would end in a connect to a device this voids.
+            if peripheral == nil { arm(seconds: Self.scanSeconds, "Bluetooth did not come back from a reset") }
         case .unauthorized:
             Exit.failure(Self.notAllowed)
         case .poweredOff:
@@ -213,12 +259,27 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard self.peripheral == nil else { return }
-        Log.line("found rssi=\(RSSI) after \(elapsed(started)) s")
-        arm(seconds: Self.connectSeconds, "the connection or the service discovery did not finish")
-        self.peripheral = peripheral
-        peripheral.delegate = self
-        central.stopScan()
-        central.connect(peripheral)
+        let isNew = found.insert(peripheral.identifier).inserted
+        if isNew {
+            Log.line("found rssi=\(RSSI) after \(elapsed(started)) s")
+        }
+        if case .list = job {
+            if isNew {
+                print("\(peripheral.identifier) rssi=\(RSSI)")
+                fflush(stdout)
+            }
+            return
+        }
+        switch discovery.hear(peripheral.identifier) {
+        case .scan:
+            break
+        case .listen:
+            after(seconds: Discovery.listenSeconds) { self.connect(to: peripheral) }
+        case .connect:
+            connect(to: peripheral)
+        case .refuse:
+            Exit.failure(Discovery.several)
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
