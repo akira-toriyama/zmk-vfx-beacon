@@ -1334,11 +1334,12 @@ such a line, and the image would be without it. A build with no option that adds
 Kconfig lines checks the shield's own conf and defaults the same way.
 
 CI builds every `build.yaml` target against ZMK `main` as it is at the time of
-the run, nothing patched: on pull requests, on pushes to `main`, and once a
+the run, nothing patched: on pull requests that change a file the build reads
+([scripts/build-scope.sh](scripts/build-scope.sh)), on pushes to `main`, and once a
 week, so that a ZMK change that breaks a target shows here without a push. The
 summary of each build job names the ZMK commit and the `zmk-vfx-beacon` commit
-that it built (The least, step 1). It also builds the Actions route's image, with
-a made-up GIF, and does not upload it.
+that it built (The least, step 1). On those pull requests and once a week, CI also
+builds the Actions route's image, with a made-up GIF, and does not upload it.
 
 While a commit since the last release tag moves the version, every push to
 `main` refreshes one rolling draft release with `prospector.uf2` attached, and
