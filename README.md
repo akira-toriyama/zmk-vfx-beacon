@@ -105,7 +105,7 @@ per-key LEDs, is the lantern.
    passed. ZMK's workflow then suggests pinning a release, which this module
    cannot take: the newest, `v0.3`, has Zephyr 3.5. Pin a pair of commits that
    built instead. In the last green run of this repository's
-   [Build workflow on `main`](https://github.com/akira-toriyama/zmk-vfx-beacon/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess),
+   [Release workflow on `main`](https://github.com/akira-toriyama/zmk-vfx-beacon/actions/workflows/release.yml?query=branch%3Amain+is%3Asuccess),
    the summary of each build job names the ZMK commit and the
    `zmk-vfx-beacon` commit that it built. Set the `zmk` project's `revision`
    and the workflow's `@main` to the first, and this module's `revision` to
