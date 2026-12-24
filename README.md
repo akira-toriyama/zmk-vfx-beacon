@@ -1289,6 +1289,8 @@ taller) or the linker (``region `FLASH' overflowed``; Limits, above).
 
 `src/key_state.c`, `src/sprite_clock.c`, `src/sprite_pack.c` and `src/inflate.c`
 are plain C that also compiles on the host, where `scripts/harness/` tests them.
+The harness also draws the status screen with LVGL, from `src/prospector_screen.c` and
+`src/hp_bar.c`, and compares it with `docs/screen.svg`.
 
 ## Building this repository
 

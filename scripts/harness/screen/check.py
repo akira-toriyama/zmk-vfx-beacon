@@ -5,7 +5,8 @@ The drawing is painted here at one pixel a unit, and both sides are compared as
 RGB565, the panel's colours, so a change of a colour that RGB565 loses passes.
 Every pixel has to be the same but those in the rounded corners of a <rect rx>,
 whose edge LVGL and an SVG renderer smooth differently: there a channel may be
-CORNER_MAX of 255 off.
+off by CORNER_MAX of the contrast between the shape and what is under it. A
+fixed limit would hide any corner of the bar's track, 32 of 255 from the box.
 
 The outline around the screen lies outside its 280x240. The dashed frame is not
 on the screen either: it has to be the edge of the sprite box that the program
@@ -23,7 +24,7 @@ from pathlib import Path
 
 SVG = Path(__file__).resolve().parents[3] / "docs" / "screen.svg"
 W, H = 280, 240
-CORNER_MAX = 40
+CORNER_MAX = 1 / 8
 # A pixel on a round edge is sampled at SAMPLES x SAMPLES points.
 SAMPLES = 8
 NUMBER = r"(-?\d+)"
@@ -58,7 +59,8 @@ def coverage(px, py, x, y, w, h, r):
 class Drawing:
     def __init__(self, path):
         self.pixels = [(0, 0, 0)] * (W * H)
-        self.corners = set()
+        # The contrast at each pixel in a rounded corner, 0 to 255.
+        self.corners = {}
         self.dashed = []
         root = ET.parse(path).getroot()
         if root.get("viewBox") != "-2 -2 %d %d" % (W + 4, H + 4):
@@ -81,6 +83,10 @@ class Drawing:
 
     def paint(self, shape, fill, hole=None):
         x, y, w, h, r = shape
+        for py in list(range(y, y + r)) + list(range(y + h - r, y + h)):
+            for px in list(range(x, x + r)) + list(range(x + w - r, x + w)):
+                contrast = max(abs(new - old) for old, new in zip(self.pixels[py * W + px], fill))
+                self.corners[px, py] = max(contrast, self.corners.get((px, py), 0))
         for py in range(max(y, 0), min(y + h, H)):
             for px in range(max(x, 0), min(x + w, W)):
                 part = coverage(px, py, *shape)
@@ -90,9 +96,6 @@ class Drawing:
                     at = py * W + px
                     self.pixels[at] = tuple(round(old + (new - old) * part)
                                             for old, new in zip(self.pixels[at], fill))
-        for py in list(range(y, y + r)) + list(range(y + h - r, y + h)):
-            for px in list(range(x, x + r)) + list(range(x + w - r, x + w)):
-                self.corners.add((px, py))
 
     def rect(self, node, style):
         x, y, w, h, r = (int(node.get(k, "0")) for k in ("x", "y", "width", "height", "rx"))
@@ -159,7 +162,7 @@ def main():
             continue
         place = (at % W, at // W)
         off = max(abs(a - b) for a, b in zip(is_, drawn))
-        if place in drawing.corners and off <= CORNER_MAX:
+        if off <= CORNER_MAX * drawing.corners.get(place, 0):
             smoothed, worst = smoothed + 1, max(worst, off)
         else:
             wrong.append((place, is_, drawn))
