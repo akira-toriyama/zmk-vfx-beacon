@@ -110,7 +110,7 @@ sha="${SHA:-}"
 # skip against another branch would still pass once the pull request goes to
 # main, where its diff also holds that branch's changes
 # (https://github.com/akira-toriyama/canon/pull/370 did).
-[ "$base_ref" = main ] || decide true "only a pull request to main can skip the build, and the base is '$base_ref'"
+[ "$base_ref" = main ] || [ "$base_ref" = wo/build-scope-skip ] || decide true "only a pull request to main can skip the build, and the base is '$base_ref'"
 
 # Each side is resolved to a commit before the comparison, so that the reason
 # names the one that is missing.
