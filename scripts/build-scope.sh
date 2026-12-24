@@ -52,7 +52,7 @@ unread() {
     build.yaml | config/*) return 1 ;;
     zephyr/* | boards/* | src/* | Kconfig | CMakeLists.txt) return 1 ;;
     tools/*.py | .github/prospector-sprite.conf) return 1 ;;
-    scripts/zmk-west.sh | scripts/build-scope.sh) return 1 ;;
+    scripts/zmk-west.sh | scripts/image_diff.py | scripts/build-scope.sh) return 1 ;;
     .github/workflows/build.yml | .github/workflows/zmk-build.yml) return 1 ;;
 
     # Documents.
