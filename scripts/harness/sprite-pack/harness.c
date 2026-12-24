@@ -19,9 +19,9 @@
  *
  * A pack is accepted when it passes the receiver's check (src/ble_receiver.c),
  * every animation opens and every picture decodes. The player (src/sprite.c)
- * decodes a picture when its frame comes and removes the sprite when that
- * fails; its limits of the screen and the LVGL pool are not the pack's and are
- * left out. Exit 0 when every pack was read, 2 on a file or memory error.
+ * decodes a picture when its frame comes and drops the pack when that fails;
+ * its limits of the screen and the LVGL pool are not the pack's and are left
+ * out. Exit 0 when every pack was read, 2 on a file or memory error.
  */
 
 #include <stdio.h>

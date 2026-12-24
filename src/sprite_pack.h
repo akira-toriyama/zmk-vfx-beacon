@@ -29,7 +29,7 @@
 #define SPRITE_PACK_MAX_ANIMATIONS 2
 /* A frame's shortest delay, in 10 ms, and the shortest the converter writes
  * (browsers play 0 and 1 as 100 ms). With 0 the next frame is due at once: the
- * player would step CATCHUP_MAX frames at every tick (sprite.c). */
+ * player would step CATCHUP_MAX frames at every tick (sprite_clock.c). */
 #define SPRITE_PACK_DELAY_MIN 2
 
 struct sprite_pack_anim {

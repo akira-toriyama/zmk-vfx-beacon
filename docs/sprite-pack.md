@@ -55,8 +55,9 @@ changes over the air:
   276x170 box at 4 bits a pixel.
 - A frame's delay, in 10 ms units, is the one a browser plays, 20 ms or more
   (a GIF's 0 and 10 ms play as 100 ms): the device refuses a pack with a
-  shorter one, and plays at `SPEED_PCT` of that tempo (`src/sprite.c`). While
-  keys are typed the sprite steps with the presses, not by the delays.
+  shorter one, and plays at `SPRITE_CLOCK_SPEED_PCT` of that tempo
+  (`src/sprite_clock.h`). While keys are typed the sprite steps with the
+  presses, not by the delays.
 
 ## Why deflate with a dictionary
 

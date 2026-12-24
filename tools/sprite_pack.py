@@ -45,7 +45,7 @@ start of the file:
 
 A frame's delay is the one a browser plays, 20 ms or more (a GIF's 0 and 10 ms
 play as 100 ms): the device refuses a pack with a shorter one, and plays at
-SPEED_PCT of that tempo (src/sprite.c).
+SPRITE_CLOCK_SPEED_PCT of that tempo (src/sprite_clock.h).
 
 The rules a pack is opened by, here and on the device (src/sprite_pack.c and
 src/inflate.c; scripts/harness/sprite-pack compares the two). A pack that breaks
@@ -67,10 +67,10 @@ Nothing checks the two fields that are 0, a pixel value above `colours` (it
 draws black) or the name: check_name is the writer's rule, and the HP bar
 leaves its row empty for a name it has no font for. The device decodes picture 0
 and the first frame's picture of the front when it opens a pack, the back's when
-it first shows the back, any other only when its frame comes, and removes the
-sprite if a stream turns out malformed after the opening. It also
-refuses a canvas larger than its screen's box or its memory (src/sprite.c), which
-nothing here knows.
+it first shows the back, any other only when its frame comes, and drops the pack
+if a stream turns out malformed after the opening. It also refuses a canvas
+larger than its screen's box or its memory (src/sprite.c), which nothing here
+knows.
 """
 import os
 import struct
