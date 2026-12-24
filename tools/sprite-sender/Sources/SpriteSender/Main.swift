@@ -29,7 +29,12 @@ import SpriteSenderCore
 /// the same public collection. So none of it goes anywhere public.
 @main
 enum Main {
-    static let version = "0.1.0"
+    /// The commit package.sh wrote into the bundle's Info.plist. A bare
+    /// `swift build` has none, nor has an app packaged from a tree that git
+    /// does not track.
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "SpriteSenderCommit") as? String ?? "unpackaged"
+    }
 
     static func main() {
         let command: Command

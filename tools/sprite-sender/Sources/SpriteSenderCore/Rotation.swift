@@ -4,11 +4,11 @@ import Foundation
 /// order, or only those of a range of numbers; one a day, around and around.
 /// The state is the number of the GIF tried last, and it moves BEFORE the
 /// transfer: a GIF the device refuses costs one day, not the rest of the
-/// rotation (canon t-mxb7, 2026-10-13).
+/// rotation.
 public enum Rotation {
-    /// Numbers of the collection, written as the user writes them: "1 ~ 649",
-    /// or "100 ~" for every number from 100. The user wanted no list such as
-    /// "1, 3, 5" (canon t-m7nh, 2026-10-14).
+    /// The numbers of the collection to rotate over, as sender.json's `range`
+    /// writes them: "1 ~ 649", or "100 ~" for every number from 100. One range,
+    /// never a list such as "1, 3, 5".
     public struct NumberRange: Equatable, Sendable, CustomStringConvertible {
         public let first: Int
         /// nil: every number from `first`.

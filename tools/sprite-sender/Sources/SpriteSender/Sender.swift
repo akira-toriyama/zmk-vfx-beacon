@@ -26,8 +26,8 @@ final class Sender: NSObject {
     /// A pack takes about a tenth of a second a KB: a full room about 40 s.
     static let transferSeconds = 120.0
     /// The device asks for the interval a second after connecting and a Mac
-    /// applies it within another (hardware 2026-10-12); the transfer runs at
-    /// the slow interval when it never comes.
+    /// applies it within another (measured); the transfer runs at the slow
+    /// interval when it never comes.
     static let intervalTries = 10
     static let intervalPollSeconds = 0.5
 
@@ -53,11 +53,15 @@ final class Sender: NSObject {
         super.init()
     }
 
+    /// The permission belongs to the process macOS holds responsible for the
+    /// run, which is not always the app (package.sh's header).
+    static let notAllowed = "Bluetooth is not allowed for the process macOS holds responsible for this run: the app itself when launchd runs it directly, else the shell, terminal or editor that started it (System Settings > Privacy & Security > Bluetooth)"
+
     /// Before the rotation moves: a denied permission must not cost a GIF a day.
     static func checkAuthorization() {
         let auth = CBCentralManager.authorization
         if auth == .denied || auth == .restricted {
-            Exit.failure("Bluetooth is not allowed for this app (System Settings > Privacy & Security > Bluetooth)")
+            Exit.failure(notAllowed)
         }
     }
 
@@ -196,7 +200,7 @@ extension Sender: CBCentralManagerDelegate, CBPeripheralDelegate {
             arm(seconds: Self.scanSeconds, "no Prospector Dongle found")
             central.scanForPeripherals(withServices: [Self.serviceUUID])
         case .unauthorized:
-            Exit.failure("Bluetooth is not allowed for this app (System Settings > Privacy & Security > Bluetooth)")
+            Exit.failure(Self.notAllowed)
         case .poweredOff:
             Exit.failure("Bluetooth is off")
         case .unsupported:
