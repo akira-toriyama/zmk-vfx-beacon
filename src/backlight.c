@@ -12,9 +12,9 @@
  * and leaves the panel blanked until ZMK unblanks it. Derived from
  * prospector-zmk-module v2.2.3
  * boards/shields/prospector_scanner/src/backlight_init.c; the brightness comes
- * from Kconfig instead of a constant. Built with BEACON_SCREEN and LED_PWM
- * (CMakeLists.txt), whose driver needs an okay pwm-leds node: LED 0 of one of
- * them is the backlight.
+ * from Kconfig instead of a constant. The backlight is the LED that the
+ * devicetree's chosen beacon,backlight names, never an LED by its number: a
+ * shield's pwm-leds node can merge into its board's, whose LEDs come first.
  */
 
 #include <zephyr/device.h>
@@ -27,14 +27,19 @@
 
 LOG_MODULE_REGISTER(beacon_backlight, CONFIG_BEACON_LOG_LEVEL);
 
-static const struct device *const backlight = DEVICE_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(pwm_leds));
+#define BACKLIGHT_NODE DT_CHOSEN(beacon_backlight)
+
+BUILD_ASSERT(DT_NODE_HAS_COMPAT_STATUS(DT_PARENT(BACKLIGHT_NODE), pwm_leds, okay),
+             "the chosen beacon,backlight is not an LED of an okay pwm-leds node");
+
+static const struct device *const leds = DEVICE_DT_GET(DT_PARENT(BACKLIGHT_NODE));
 
 int beacon_backlight_set(uint8_t percent) {
-    return led_set_brightness(backlight, 0, percent);
+    return led_set_brightness(leds, DT_NODE_CHILD_IDX(BACKLIGHT_NODE), percent);
 }
 
 static int backlight_init(void) {
-    if (!device_is_ready(backlight)) {
+    if (!device_is_ready(leds)) {
         LOG_ERR("backlight not ready");
         return -ENODEV;
     }

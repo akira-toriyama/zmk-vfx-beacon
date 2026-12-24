@@ -4,12 +4,11 @@
 # The status screen is BEACON_SCREEN's, which another display device than the
 # prospector shield can turn on too, so its sources are added here: Zephyr reads
 # a shield's own CMakeLists.txt only in a build of that shield. Every BEACON_
-# symbol in the block is off without BEACON_SCREEN. The backlight is the
-# devicetree's pwm-leds node, which LED_PWM needs.
+# symbol in the block is off without BEACON_SCREEN.
 
 if(CONFIG_BEACON_SCREEN)
-  target_sources_ifdef(CONFIG_LED_PWM app PRIVATE src/backlight.c)
   target_sources(app PRIVATE src/status_observer.c src/prospector_screen.c src/hp_bar.c)
+  target_sources_ifdef(CONFIG_BEACON_BACKLIGHT app PRIVATE src/backlight.c)
   # The name row's katakana font (generated: tools/pkmn_font.py).
   target_sources_ifdef(CONFIG_BEACON_HP_BAR_NAME_ROW app PRIVATE src/font_pkmn.c)
   target_sources_ifdef(CONFIG_BEACON_SCREEN_OFF app PRIVATE src/screen_off.c)
