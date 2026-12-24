@@ -114,8 +114,8 @@ jobs:
           echo "This job builds ZMK $zmk with zmk-vfx-beacon $module" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Before the build touches the trees. Only on main: every pull request can
-      # read main's cache, and no other run could read a pull request's. One leg
-      # is enough, as all of them hold the same trees.
+      # read main's cache, and one that a pull request saved only its own runs
+      # could read. One leg is enough, as all of them hold the same trees.
       - name: Save Zephyr and the modules
         if: github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
