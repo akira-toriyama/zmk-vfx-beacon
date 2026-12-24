@@ -334,10 +334,11 @@ per-key LEDs, is the lantern.
   on the default image, no sprite plays until the sender writes one.
 - **The screen-off time: `CONFIG_BEACON_SCREEN_OFF_AFTER_S`** (default 300,
   seconds without a key press; 0 keeps the screen lit).
-- **The brightness: `CONFIG_BEACON_BACKLIGHT_BRIGHTNESS`** (default 80,
-  percent). A lit screen has that one brightness: the shield reads no
-  ambient light sensor and no touch panel (the beekeeb unit has no sensor
-  and its panel is not wired; on a unit that has them, both go unused).
+- **The brightness: `CONFIG_BEACON_BACKLIGHT_BRIGHTNESS`** (default 20, the
+  percentage of the time that the 1 kHz PWM lights the backlight). A lit
+  screen has that one brightness: the shield reads no ambient light sensor
+  and no touch panel (the beekeeb unit has no sensor and its panel is not
+  wired; on a unit that has them, both go unused).
 - **The panel's clock.** The panel's SPI runs at 32 MHz. Waveshare names the
   panel's controller
   [ST7789V2](https://www.waveshare.com/wiki/1.69inch_Touch_LCD_Module), whose
@@ -1281,7 +1282,7 @@ taller) or the linker (``region `FLASH' overflowed``; Limits, above).
 | `src/bootloader_on_1200_baud.c` | `CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD`: setting the serial port to 1200 baud reboots the device into its UF2 bootloader. On by default for the shield; a device of the keyboard turns it on in its conf (Then, as you want them). |
 | `src/screen_dump.c` | `CONFIG_BEACON_SCREEN_DUMP`: setting the serial port to 2400 baud makes the device render its screen once more and send it over the port, band by band, with a CRC-32. It takes the rate from the 1200 baud entry and is on by default for the shield. |
 | `src/screen_off.c` | `CONFIG_BEACON_SCREEN_OFF_AFTER_S`: fades the backlight out and blanks the panel once no key press has arrived for that long, and lights both at the next key press. The screen keeps being drawn while it is dark; only the sprite's tempo stands still. |
-| `src/backlight.c` | Lights the backlight (`CONFIG_BEACON_BACKLIGHT_BRIGHTNESS`) at boot, before LVGL and ZMK's display start, and sets it for `src/screen_off.c`. |
+| `src/backlight.c` | Lights the backlight, the LED that the devicetree's chosen `beacon,backlight` names, at boot, before LVGL and ZMK's display start, and sets it for `src/screen_off.c`. The brightness is `CONFIG_BEACON_BACKLIGHT_BRIGHTNESS`. |
 | `Kconfig` | Every `BEACON_*` option, with its help, and the Bluetooth defaults that the broadcaster and the receiver need. |
 | `tools/` | The host's side: `beacon_port.py` (The serial port), `sprite_pack.py` and `sprite_colours.py` (The sprite pack), `name_dictionary.py` and `sprite-sender/` (The sprite sender), `sprite_fetch.py` (Pokémon sprites) and `pkmn_font.py`. |
 | `.github/workflows/prospector-sprite.yml` | The reusable workflow that builds an image with a sprite embedded (A sprite image from GitHub Actions). |
