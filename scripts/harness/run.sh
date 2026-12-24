@@ -12,6 +12,9 @@
 #   sources    the files of src/ under test, one name a line; empty when all of
 #              it is in a header
 #   *.c        the program that calls them, compiled in one command with them
+#   flags.sh   optional: run.sh runs it with an empty directory as its argument,
+#              for what it makes, and compiles with the arguments it prints, one
+#              a line
 #   check.py   optional: run.sh runs it with the program's path as its
 #              argument, instead of the program itself
 # A harness passes when it exits 0. The programs go into a temporary directory
@@ -56,6 +59,11 @@ run_one() {
   local dir="$HERE/$1" program="$OUT/$1" f
   local files=("$dir"/*.c)
   while read -r f || [ -n "$f" ]; do files+=("$SRC/$f"); done <"$dir/sources"
+  if [ -f "$dir/flags.sh" ]; then
+    mkdir "$program.made"
+    CC="$CC" bash "$dir/flags.sh" "$program.made" >"$program.flags" || return
+    while read -r f; do files+=("$f"); done <"$program.flags"
+  fi
   "$CC" "${CFLAGS[@]}" -I "$SRC" -I "$dir" "${files[@]}" -o "$program" || return
   if [ -f "$dir/check.py" ]; then
     "$PYTHON" "$dir/check.py" "$program"
