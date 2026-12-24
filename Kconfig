@@ -61,7 +61,7 @@ config BEACON_BACKLIGHT
 config BEACON_BACKLIGHT_BRIGHTNESS
     int "Backlight brightness of the lit screen (percent)"
     range 0 100
-    default 80
+    default 20
     depends on BEACON_BACKLIGHT
     help
       Duty cycle written to the backlight at boot, before LVGL and ZMK's
