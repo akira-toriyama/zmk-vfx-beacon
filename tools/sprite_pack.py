@@ -92,10 +92,9 @@ NAME_BYTES = 15
 # fullwidth forms are empty or the games' special tiles). Fixed by block, never
 # cut to a name: the font is public and a name names the subject. A name mixing
 # the two has no font that shows all of it.
-# Three files copy the ranges and change with them: src/font_pkmn.h, which
-# tools/pkmn_font.py writes with the font's glyphs (run it again); the sprite
-# sender's SpriteName.swift (test_sprite_pack.py compares it); and canon's
-# assets/sprite-name.py.
+# Two files copy the ranges and change with them: src/font_pkmn.h, which
+# tools/pkmn_font.py writes with the font's glyphs (run it again), and the
+# sprite sender's SpriteName.swift (test_sprite_pack.py compares it).
 KATAKANA_RANGES = ((0x2640, 0x2640), (0x2642, 0x2642), (0x30A1, 0x30FC), (0xFF10, 0xFF1A),
                    (0xFF21, 0xFF3A))
 
