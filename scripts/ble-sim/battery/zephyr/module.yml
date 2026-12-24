@@ -1,0 +1,6 @@
+name: beacon-sim-battery
+build:
+  cmake: .
+  kconfig: Kconfig
+  settings:
+    dts_root: .

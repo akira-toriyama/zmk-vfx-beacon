@@ -1,0 +1,55 @@
+/*
+ * Copyright (c) 2026 akira-toriyama
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * The peripheral's battery and the keys pressed on it, from 10 s on (the
+ * meaning of a delay: nrf52_bsim.keymap). Two presses are at least 600 ms
+ * apart, so each one's count goes out before the next.
+ */
+
+&battery { level = <47>; };
+
+&kscan {
+    events = <
+        ZMK_MOCK_RELEASE(0,0,5000)
+
+        /* A plain key, twice. */
+        ZMK_MOCK_PRESS(1,0,100)
+        ZMK_MOCK_RELEASE(1,0,900)
+        ZMK_MOCK_PRESS(1,0,100)
+        ZMK_MOCK_RELEASE(1,0,900)
+
+        /* The eager mod-tap: a tap, then a hold. */
+        ZMK_MOCK_PRESS(1,1,80)
+        ZMK_MOCK_RELEASE(1,1,920)
+        ZMK_MOCK_PRESS(1,1,1500)
+        ZMK_MOCK_RELEASE(1,1,1500)
+
+        /* Two of the combo's three keys, held past its timeout. */
+        ZMK_MOCK_PRESS(0,0,600)
+        ZMK_MOCK_PRESS(0,1,1500)
+        ZMK_MOCK_RELEASE(0,0,100)
+        ZMK_MOCK_RELEASE(0,1,1500)
+
+        /* ZMK's mod-tap, whose hold another key decides. */
+        ZMK_MOCK_PRESS(1,2,600)
+        ZMK_MOCK_PRESS(1,0,100)
+        ZMK_MOCK_RELEASE(1,0,900)
+        ZMK_MOCK_RELEASE(1,2,1000)
+
+        /* The lazy sticky key, tapped, and a plain key too short for the
+         * modifier's own 200 ms. */
+        ZMK_MOCK_PRESS(2,0,100)
+        ZMK_MOCK_RELEASE(2,0,900)
+        ZMK_MOCK_PRESS(1,0,100)
+        ZMK_MOCK_RELEASE(1,0,1000)
+
+        /* The tap-dance, still down when the eager mod-tap is tapped: its
+         * letter and the modifier have one timestamp, and no modifier shows. */
+        ZMK_MOCK_PRESS(2,1,700)
+        ZMK_MOCK_PRESS(1,1,80)
+        ZMK_MOCK_RELEASE(1,1,420)
+        ZMK_MOCK_RELEASE(2,1,1000)
+    >;
+};

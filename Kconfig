@@ -1,7 +1,12 @@
 # Copyright (c) 2026 akira-toriyama
 # SPDX-License-Identifier: MIT
 #
-# Module-wide options, all BEACON_*.
+# The module's options, all BEACON_*, and the defaults of Zephyr's symbols that
+# two of them need. Those are configdefault, never config: a config entry would
+# be a second definition, which Kconfig ORs into the symbol's dependencies.
+# Zephyr reads a module's Kconfig before its own subsys/ (Kconfig.zephyr), so
+# these defaults come before Zephyr's; a shield's Kconfig.defconfig and any conf
+# line win over them.
 
 menu "Beacon"
 
@@ -9,21 +14,38 @@ config BEACON_SCREEN
     bool "Show the keyboard's status advertisement on this device's display"
     depends on ZMK_DISPLAY_STATUS_SCREEN_CUSTOM && BT
     select BT_OBSERVER
+    select LV_USE_LABEL
+    select LV_USE_BAR
+    select LV_FONT_UNSCII_16
     help
       ZMK's custom status screen (src/prospector_screen.c): the keyboard's
       battery as an HP bar along the bottom, under the sprite with
       BEACON_SPRITE, from the status advertisement (BEACON_STATUS_BROADCAST)
-      that the observer (src/status_observer.c) scans for passively. The
-      observer brings Bluetooth up itself, for a display device whose
-      ZMK_BLE is off, never a keyboard. The screen's options follow it: the
-      backlight (BEACON_BACKLIGHT_BRIGHTNESS) and the screen-off time
+      of its channel (BEACON_CHANNEL), which the observer
+      (src/status_observer.c) scans for passively. The prospector shield
+      turns it on and meets all that follows; no other display has run it.
+
+      Another display device sets, in its own conf:
+      - CONFIG_ZMK_BLE=n, CONFIG_BT=y. The observer enables Bluetooth, on a
+        device that is a display and never a keyboard: a split central scans
+        for its halves, and Zephyr runs one scan at a time, so the halves or
+        the screen would hear nothing. The build stops with CONFIG_ZMK_BLE=y.
+      - CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y, a thread of the screen's
+        own: the build stops on the system work queue, which ZMK uses
+        otherwise. The shield gives the thread a 16 KiB stack
+        (CONFIG_ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE); ZMK's default of
+        3 KiB is untried with this screen.
+      - CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE=n, ZMK's default on any panel but an
+        SSD1306. ZMK ends that blanking only on the device's own key, sensor
+        or pointing input, so a device without keys would go dark for good.
+        The build stops with it on.
+
+      The screen's options follow it: the backlight
+      (BEACON_BACKLIGHT_BRIGHTNESS) and the screen-off time
       (BEACON_SCREEN_OFF_AFTER_S) with a pwm-leds node, whose LED 0 is the
       backlight; the sprite (BEACON_SPRITE_GIF); the sprite room
-      (BEACON_SPRITE_RECEIVE) with a sprite_partition in the devicetree. It
-      also needs LVGL's label and bar widgets (CONFIG_LV_USE_LABEL,
-      CONFIG_LV_USE_BAR) and unscii 16 as LVGL's default font. The
-      prospector shield turns it on and sets all of that; no other display
-      has run it.
+      (BEACON_SPRITE_RECEIVE) with a sprite_partition of the SoC's own flash
+      in the devicetree.
 
 config BEACON_BACKLIGHT_BRIGHTNESS
     int "Backlight brightness of the lit screen (percent)"
@@ -46,8 +68,6 @@ config BEACON_SCREEN_OFF_AFTER_S
       Once the keyboard's status payload has counted no key press for this
       long, the backlight fades out within a second and the panel is
       blanked; the next key press lights the screen again (src/screen_off.c).
-      ZMK's own CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE must stay off
-      (src/prospector_screen.c).
       Only the keyboard's key presses count, any key, either half's on a
       split: the device hears nothing else, so a pointing device does not
       keep the screen lit. Until the first key press the time since boot
@@ -62,7 +82,8 @@ config BEACON_SCREEN_OFF
 
 config BEACON_BOOTLOADER_ON_1200_BAUD
     bool "Enter the UF2 bootloader on a 1200 baud touch"
-    depends on USB_CDC_ACM
+    select SERIAL
+    select USB_CDC_ACM
     select RETENTION_BOOT_MODE
     select CDC_ACM_DTE_RATE_CALLBACK_SUPPORT
     help
@@ -80,10 +101,11 @@ config BEACON_BOOTLOADER_ON_1200_BAUD
       BEACON_SCREEN_DUMP takes 2400 baud from this option's rate callback, so
       turning this off turns the screen dump off too.
 
-      The boot mode needs the board's retention support (RETENTION, a
-      zephyr,boot-mode retention area; ZMK's xiao_ble board has both). It is
-      selected rather than depended on, so a board without it fails the
-      Kconfig step instead of silently building without the entry.
+      The entry needs a USB CDC ACM port (an okay zephyr,cdc-acm-uart node, on
+      a device whose USB is on) and the board's retention support (RETENTION
+      and a zephyr,boot-mode retention area); ZMK's xiao_ble board has both.
+      They are selected, not depended on, so a build without one stops at the
+      Kconfig step instead of leaving the entry out.
 
 config BEACON_SCREEN_DUMP
     bool "Send the screen to the host on a 2400 baud touch"
@@ -96,7 +118,21 @@ config BEACON_SCREEN_DUMP
       bands closed by a CRC-32 (the format: src/screen_dump.c), for a host to
       turn into a picture (README, The serial port).
       The screen stands still while the bands go out, and a logging image
-      drops the log lines of that time: the dump has the port to itself.
+      drops the log lines of that time.
+
+      The dump holds ZMK's display work queue for that time, so the device
+      needs the dedicated one, CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y,
+      which the prospector shield sets: the build stops without it. On ZMK's
+      default, the system work queue, a keyboard would scan no key meanwhile.
+
+      Nothing but the log may use the dump's port. Zephyr's serial shell
+      stalls the dump, mcumgr's UART transport and the console's input hang
+      the device, and the Bluetooth monitor (BT_DEBUG_MONITOR_UART) and
+      minimal logging (LOG_MODE_MINIMAL) write between the bands (read from
+      the code). The build stops with one of them on a CDC ACM port, and the
+      xiao_ble board points each of them at its one: point it at another UART
+      (BT_DEBUG_MONITOR_RTT for the monitor), take another log mode, or turn
+      this option off.
 
       It uses the 1200 baud entry's rate callback (the CDC ACM class driver
       keeps one per device), hence the dependency. The prospector shield
@@ -105,7 +141,6 @@ config BEACON_SCREEN_DUMP
 config BEACON_SPRITE_GIF
     string "GIF sprite embedded in the image (absolute path, empty = none)"
     default ""
-    depends on BEACON_SCREEN
     help
       Absolute path of a GIF (any that a browser plays, up to 255 colours in
       all), the sprite's front view. An embedded pack has no back view: only
@@ -116,9 +151,12 @@ config BEACON_SPRITE_GIF
       proportions that fits the space between the panel's top edge and the
       bar: at three quarters of its own tempo while nobody types, and stepped
       by the key presses the keyboard's broadcaster counts while it is typed
-      on (src/sprite.c). Empty: no embedded sprite, which is what CI and the
-      release build; with BEACON_SPRITE_RECEIVE the screen then shows the
-      pack received last, or no sprite until one arrives.
+      on (src/sprite.c). Empty: no embedded sprite, as in the images that CI
+      builds from build.yaml and in the release; with BEACON_SPRITE_RECEIVE
+      the screen then shows the pack received last, or no sprite until one
+      arrives. A sprite needs LVGL's 16-bit colour (LV_COLOR_DEPTH_16) and
+      LVGL's own memory pool (LV_Z_MEM_POOL_SYS_HEAP), both Zephyr's
+      defaults: the build stops without either.
 
       The build fails when the box that the GIF's pictures ink together, its
       transparent margin cut off, does not fit that space at 1x
@@ -128,15 +166,26 @@ config BEACON_SPRITE_GIF
       (CMakeLists.txt; the prospector shield's default is 64 KiB with
       BEACON_SPRITE, which an embedded GIF or the receiver sets, and 48 KiB
       without).
-      Local builds: scripts/build.sh --sprite <gif> [--sprite-name <text>].
+      Local builds: scripts/build.sh --sprite <gif> [--sprite-name <text>],
+      or --sprite-conf <file>, which takes both from the sprite.conf that
+      tools/sprite_fetch.py writes.
+
+      Used only with BEACON_SCREEN, and without a dependency on it on
+      purpose: kconfig.py prints the value of any assigned symbol whose value
+      did not take, and a GIF's file name can name its subject, so a
+      dependency would print the path in every build where the screen ends up
+      off (a display-off --kconfig, another shield).
 
 config BEACON_SPRITE_EMBEDDED
     bool
-    default y if BEACON_SPRITE_GIF != ""
+    default y if BEACON_SCREEN && BEACON_SPRITE_GIF != ""
     help
-      Set when BEACON_SPRITE_GIF names a file: the image carries a sprite
-      pack, which the screen shows when the sprite room holds none
-      (BEACON_SPRITE_RECEIVE) and falls back to after a failed transfer.
+      Set when BEACON_SPRITE_GIF names a file and the status screen
+      (BEACON_SCREEN) is on: the image carries a sprite pack, which the
+      screen shows when the sprite room holds no whole one
+      (BEACON_SPRITE_RECEIVE), and falls back to after a failed transfer and
+      in place of a received pack that the player refuses or that turns out
+      broken while it plays.
 
 config BEACON_SPRITE_RECEIVE
     bool "Receive a sprite pack over BLE into flash and play it"
@@ -148,39 +197,121 @@ config BEACON_SPRITE_RECEIVE
     help
       The device advertises connectably under BT_DEVICE_NAME and offers one
       GATT service through which a central writes a sprite pack
-      (tools/sprite_pack.py) into the sprite room, the devicetree's flash
-      partition labelled sprite_partition (the prospector shield's overlay
-      cuts 384 KiB of it from the code partition); the screen then plays
-      that pack, named as the pack says, without a reboot, and at the next
-      boot plays it again when it is whole (src/ble_receiver.c, its header
-      is the protocol). No pairing and no encryption: anyone in range
-      can connect, write the room and read the report, which gives the name
-      of the sprite playing, where it came from, the last transfer since
-      boot with the pack's size, and the reading connection's interval and
-      supervision timeout; nothing else. On by default for the prospector
-      shield; a consumer's prospector.conf turns it off with =n. Off, the
-      room is not read: a pack in it stays in flash and does not play, and
-      an image without BEACON_SPRITE_GIF has no sprite and no name row
-      (BEACON_SPRITE, BEACON_HP_BAR_NAME_ROW).
+      (tools/sprite_pack.py) into the sprite room, the devicetree's partition
+      labelled sprite_partition (the prospector shield's overlay cuts 384 KiB
+      of it from the code partition); the screen then plays that pack, named
+      as the pack says, without a reboot, and at the next boot plays it again
+      when it is whole (src/ble_receiver.c, its header is the protocol). The
+      room lies in the SoC's own flash, where the player reads it in place: a
+      partition on an external flash chip stops the build.
+
+      No pairing and no encryption: anyone in range can connect, write the
+      room at most eight times in 24 hours (the device refuses the ninth with
+      Insufficient Resources; a reboot starts the count again) and read the
+      report, which gives the name of the sprite playing, where it came from,
+      the last transfer since boot with the pack's size, and the reading
+      connection's interval and supervision timeout; nothing else.
+
+      On by default for the prospector shield; a consumer's prospector.conf
+      turns it off with =n. Off, the room is not read: a pack in it stays in
+      flash and does not play, and an image without BEACON_SPRITE_GIF has no
+      sprite and no name row (BEACON_SPRITE, BEACON_HP_BAR_NAME_ROW).
 
       Costs on the nRF52840 against the observer-only build:
       about 80 KB of flash and 40 KB of RAM, 16 KB of it the LVGL pool a
-      sprite build grows (Kconfig.defconfig), the rest BT_PERIPHERAL, the
-      251 byte ACL buffers and the BT RX stack the shield's Kconfig.defconfig
-      sets, and one flash page as the write buffer. The observer's scan stops
-      while a central is connected (seconds a day). The flash erase needs
+      sprite build grows (the shield's Kconfig.defconfig), the rest
+      BT_PERIPHERAL, the link's defaults below and one flash page as the
+      write buffer. The observer's scan stops while a central is connected:
+      the seconds of a transfer, or 30 for a central that starts none, which
+      the device then disconnects. The flash erase needs
       SOC_FLASH_NRF_PARTIAL_ERASE (selected; a page erase without it halts
       the CPU, and a long erase drops the connection); a SoC without partial
-      erase fails src/ble_receiver.c's BUILD_ASSERT.
+      erase fails src/sprite_room.c's BUILD_ASSERT. The player needs what
+      BEACON_SPRITE_GIF's help says of LVGL.
+
+      On any display the option raises the defaults of the link, each of
+      which a conf overrides: 251 byte ACL buffers and data length, a 247
+      byte L2CAP MTU and ten controller RX buffers (a transfer moves 24 kB/s,
+      about 4 with Zephyr's own values); a 2048 byte BT RX stack; and
+      the connection parameters the device asks the central for a second
+      after it connects: a 15 ms interval, no latency, a 4 s supervision
+      timeout.
+
+if BEACON_SPRITE_RECEIVE
+
+# The data length and the L2CAP MTU follow the ACL buffer size, or the host
+# keeps 27 byte PDUs. BT_CONN_PARAM_UPDATE_TIMEOUT after the connection the
+# device asks the central for the preferred parameters: 15 ms is Apple's floor,
+# and 4 s of supervision timeout rides out a flash erase. The RX stack is a
+# margin over Zephyr's 1200 bytes, not a measured need: the control callbacks
+# wait there for the erase and the flash writes, check the pack and log. With
+# BT_SETTINGS Zephyr's own default is larger.
+configdefault BT_BUF_ACL_RX_SIZE
+    default 251
+
+configdefault BT_BUF_ACL_TX_SIZE
+    default 251
+
+configdefault BT_L2CAP_TX_MTU
+    default 247
+
+configdefault BT_CTLR_DATA_LENGTH_MAX
+    default 251
+
+configdefault BT_CTLR_RX_BUFFERS
+    default 10
+
+configdefault BT_RX_STACK_SIZE
+    default 2048 if !BT_SETTINGS
+
+configdefault BT_PERIPHERAL_PREF_MIN_INT
+    default 12
+
+configdefault BT_PERIPHERAL_PREF_MAX_INT
+    default 12
+
+configdefault BT_PERIPHERAL_PREF_LATENCY
+    default 0
+
+configdefault BT_PERIPHERAL_PREF_TIMEOUT
+    default 400
+
+configdefault BT_CONN_PARAM_UPDATE_TIMEOUT
+    default 1000
+
+endif # BEACON_SPRITE_RECEIVE
+
+config BEACON_SPRITE_ROOM_RESET_ON_START
+    bool "Erase the sprite room at every boot"
+    depends on BEACON_SPRITE_RECEIVE
+    help
+      Erase the whole sprite room at every boot, before the screen starts, so
+      that no pack received earlier plays; a firmware flash alone leaves the
+      room as it was. Use it as ZMK's ZMK_SETTINGS_RESET_ON_START, which does
+      this to the settings: flash an image with the option, let the device
+      boot once, then flash the usual image again. scripts/build.sh --reset
+      builds that image, prospector_RESET.uf2. It is for these cases:
+      - the device goes to somebody else: the room keeps the last sprite and
+        its name;
+      - the embedded sprite (BEACON_SPRITE_GIF) is to play again: a pack in
+        the room plays in its place at every boot;
+      - the device does not start with the pack in the room.
+
+      The erase takes about eight seconds for the prospector shield's 384 KiB
+      (computed from the time of one page, not measured). Until it ends the
+      screen is dark and the device has no USB port; then the screen shows
+      the embedded sprite, or none. A device that keeps the image receives
+      and plays packs as usual, loses the last one at the next boot, and
+      wears the room's flash by one erase at every boot.
 
 config BEACON_SPRITE
     bool
     default y if BEACON_SPRITE_EMBEDDED || BEACON_SPRITE_RECEIVE
-    select SYS_HEAP_RUNTIME_STATS if LOG
+    select SYS_HEAP_RUNTIME_STATS if BEACON_LOG_INF
     help
       Set when the image plays a sprite: embedded, received, or both. The
       sprite decodes and draws itself (src/sprite.c, src/sprite_pack.c); no
-      LVGL image or GIF library is built. With logging on, the sprite's
+      LVGL image or GIF library is built. With BEACON_LOG_INF, the sprite's
       minute line reports the LVGL pool's allocated and peak bytes, the
       numbers the pool size is chosen from.
 
@@ -199,19 +330,17 @@ config BEACON_SPRITE_NAME
       need Kconfig escaping, and without "??", a C trigraph in autoconf.h.
       Empty: no name for the embedded sprite. A received pack brings its own
       name (BEACON_SPRITE_RECEIVE), and that build always has the row, so
-      the screen of CI and the release build has an empty one until a pack
-      plays.
+      the screen of the release has an empty one until a pack plays.
 
-      No dependency on purpose: kconfig.py prints the value of any assigned
-      symbol whose value did not take, so a dependency on BEACON_SPRITE
-      would print the name in every build where the sprite ends up off (a
-      display-off --kconfig, another shield).
+      No dependency on purpose, for BEACON_SPRITE_GIF's reason: one on
+      BEACON_SPRITE would print the name in every build where the sprite ends
+      up off.
 
       Like the GIF, the name is a personal file's and never goes into a
       repository: a local build passes it (scripts/build.sh --sprite <gif>
-      --sprite-name <text>, through a Kconfig fragment so that a failed
-      configure step, whose command line west prints, shows only the
-      fragment's path; a consumer derives it as it likes:
+      --sprite-name <text>, or --sprite-conf <file>, through a Kconfig
+      fragment so that a failed configure step, whose command line west
+      prints, shows only the fragment's path; a consumer derives it as it likes:
       tools/name_dictionary.py <csv> --number <n>, for example, prints a
       sprite's name from PokeAPI's species names).
 
@@ -224,24 +353,29 @@ config BEACON_HP_BAR_NAME_ROW
 
 config BEACON_STATUS_BROADCAST
     bool "Broadcast the keyboard's status on a second advertising set"
-    depends on (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL) && BT && SETTINGS
+    depends on (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL) && ZMK_BLE && SETTINGS
     select BT_EXT_ADV
+    # restart_zmk_adv() in src/status_broadcaster.c
+    select BT_DEVICE_NAME_DYNAMIC
     help
       On the device that runs the keyboard's keymap (a keyboard that is not
       a split, or a split's central: a dongle, or the half that is the
-      central), advertise the status payload (the batteries,
-      BEACON_OWN_BATTERY, a count of key presses and the modifiers held;
-      src/status_payload.h) as manufacturer data in a legacy,
+      central), advertise the status payload (the channel, BEACON_CHANNEL,
+      the batteries, BEACON_OWN_BATTERY, a count of key presses and the
+      modifiers held; src/status_payload.h) as manufacturer data in a legacy,
       non-connectable, non-scannable advertising set next to ZMK's own
       connectable one, refreshed every 200 ms and right after a key press.
       The Prospector Dongle's observer (BEACON_SCREEN) reads it, and so can
       anyone in range: the payload is plaintext, and it tells how much is
       typed in each 200 ms and which modifiers are held, never which keys
-      (README, "The status advertisement").
+      (README, "The status advertisement"). It needs ZMK's own Bluetooth,
+      CONFIG_ZMK_BLE, the default on a wireless board: nothing else brings
+      Bluetooth up on a keyboard.
 
-      The consumer's config must also set CONFIG_BT_EXT_ADV_MAX_ADV_SET=2:
-      with BT_EXT_ADV the host takes ZMK's legacy advertising from the same
-      pool of sets, and the build fails on a pool of 1. BT_EXT_ADV costs
+      It raises the default of BT_EXT_ADV_MAX_ADV_SET to 2: with BT_EXT_ADV
+      the host takes ZMK's own advertising from the same pool of sets, and the
+      build stops on a pool below 2, a conf's 1 for example. A config with
+      another advertising set of its own sets the total. BT_EXT_ADV costs
       about 34 KB of flash and 11 KB of RAM on nRF52840 and switches the host
       to the extended HCI commands. With it a split central's scan for its
       halves is an extended scan, and ZMK's Zephyr fork lacks upstream
@@ -250,7 +384,7 @@ config BEACON_STATUS_BROADCAST
       seen).
 
       The batteries need ZMK's CONFIG_ZMK_BATTERY_REPORTING, on by default
-      with Bluetooth: without it the broadcaster builds and every battery
+      with ZMK_BLE: without it the broadcaster builds and every battery
       byte stays 0. A split central's peripherals need
       CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING=y as well: the
       broadcaster reads ZMK's peripheral battery events, which a central
@@ -258,9 +392,14 @@ config BEACON_STATUS_BROADCAST
       stay 0, and behind a dongle, which sends none of its own, the screen
       shows --/100. Neither selected nor asserted: the key presses and the
       modifiers work without it, and on stock ZMK the option carries an
-      unchecked write at the disconnect of a Bluetooth host (zmk#3522, its
-      fix zmk#3556 open), which a central that takes such hosts may choose
-      to avoid.
+      unchecked write at the disconnect of a Bluetooth host (zmk#3522). Leave
+      it off on a central that a host connects to over Bluetooth until the
+      fix, zmk#3556, is in the ZMK you build.
+
+# The pool holds the broadcaster's set and the one ZMK's own advertising takes
+# (the option's help).
+configdefault BT_EXT_ADV_MAX_ADV_SET
+    default 2 if BEACON_STATUS_BROADCAST
 
 choice BEACON_OWN_BATTERY
     prompt "The battery byte that carries this device's own battery"
@@ -291,5 +430,40 @@ config BEACON_OWN_BATTERY_NONE
     bool "Neither: the peripherals fill both (a dongle)"
 
 endchoice
+
+config BEACON_CHANNEL
+    int "Channel of the status advertisement"
+    range 0 255
+    default 0
+    depends on BEACON_SCREEN || BEACON_STATUS_BROADCAST
+    help
+      A number that ties a display to its keyboard: the broadcaster
+      (BEACON_STATUS_BROADCAST) sends it in every payload, and the screen
+      (BEACON_SCREEN) takes only the payloads that carry its own. Set the same
+      number in both devices' confs. No number is special: 0, the default,
+      is a channel like the others.
+
+      Two keyboards in range on one channel mix on the screen: with a second
+      one near, a neighbour's for example, give each keyboard and its display
+      a channel of their own. When the two ends differ, the screen shows a
+      grey --/100, as with no keyboard in range.
+
+      It is not a radio channel, and it hides nothing: the payload is
+      plaintext, and anyone in range reads it on any channel.
+
+# The level of the module's own log lines, apart from ZMK's (ZMK_LOG_LEVEL):
+# a conf picks one with CONFIG_BEACON_LOG_LEVEL_WRN=y, for example. The default
+# is Zephyr's LOG_DEFAULT_LEVEL, INF.
+module = BEACON
+module-str = zmk-vfx-beacon
+source "subsys/logging/Kconfig.template.log_config"
+
+config BEACON_LOG_INF
+    bool
+    default y if LOG && BEACON_LOG_LEVEL >= 3
+    help
+      Set when the module's log level lets its INF lines through. The lines
+      that come every minute are built only then; some of the counters behind
+      them count in every build.
 
 endmenu

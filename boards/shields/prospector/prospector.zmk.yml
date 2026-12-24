@@ -1,0 +1,13 @@
+file_format: "1"
+id: prospector
+name: Prospector Dongle
+type: shield
+url: https://github.com/akira-toriyama/zmk-vfx-beacon
+description: |
+  A Seeed XIAO nRF52840 with a Waveshare 1.69" 240x280 ST7789V2 LCD that shows
+  the status a ZMK keyboard advertises. It builds only for
+  xiao_ble/nrf52840/zmk: the overlay takes the nRF52840's SPIM3 and the board's
+  flash partitions.
+requires: [seeed_xiao]
+features:
+  - display

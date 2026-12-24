@@ -3,18 +3,17 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * CONFIG_BEACON_SPRITE_RECEIVE (ble_receiver.h): a sprite pack (sprite_pack.h)
- * received over BLE into the sprite room, the shield overlay's
- * sprite_partition, and played in place of the current sprite without a
- * reboot; at boot the room's pack comes back (sprite.c asks
- * beacon_receiver_stored_pack()). The device advertises connectably as
- * CONFIG_BT_DEVICE_NAME with the service's UUID, every ADV_INTERVAL. No
- * pairing and no encryption: anyone in range can connect, write the room (at
- * most ERASES_A_DAY times a day) and read the report (struct report: the name
- * of the sprite shown and its source, the last transfer since boot with the
- * pack's size, the connection's parameters); nothing else (the sender reads
- * the report unpaired, so it stays readable). A transfer that fails leaves the
- * embedded pack, or no sprite, until the next one.
+ * CONFIG_BEACON_SPRITE_RECEIVE: a sprite pack (sprite_pack.h) received over BLE
+ * into the sprite room (sprite_room.h) and played in place of the current
+ * sprite without a reboot; at boot the room's pack comes back (sprite.c asks
+ * beacon_sprite_room_pack()). The device advertises connectably as
+ * CONFIG_BT_DEVICE_NAME with the service's UUID, every ADV_INTERVAL. No pairing
+ * and no encryption: anyone in range can connect, write the room (at most
+ * ERASES_A_DAY times a day) and read the report (struct report: the name of the
+ * sprite shown and its source, the last transfer since boot with the pack's
+ * size, the connection's parameters); nothing else (the sender reads the report
+ * unpaired, so it stays readable). A transfer that fails leaves the embedded
+ * pack, or no sprite, until the next one.
  *
  * The service (UUIDs below; fields little-endian):
  * - control, write with response (a write without response is ignored):
@@ -65,12 +64,8 @@
  * - The erase and the flash writes run in the control callbacks, on the BT
  *   RX work queue, while the central waits for a response and sends
  *   nothing: a page written from the data callback, with more data
- *   arriving, hung the device (not diagnosed). The nRF flash driver takes its
- *   slots between radio events (SOC_FLASH_NRF_RADIO_SYNC_TICKER), and a page
- *   erase halts the CPU:
- *   SOC_FLASH_NRF_PARTIAL_ERASE cuts it into 3 ms slices, without which an
- *   erase of more than about 46 pages (about 86 ms each) outlasts the 4 s
- *   supervision timeout.
+ *   arriving, hung the device (not diagnosed). How a long erase keeps the
+ *   link: sprite_room.c.
  * - The observer's scan stops while a central is connected: continuous
  *   scanning reserves the whole radio timeline and can starve a fresh link.
  *   The status goes stale meanwhile: for a transfer's seconds, or LINK_IDLE_S
@@ -90,8 +85,7 @@
  *   decoding.
  * - A disconnect during a transfer queues the fallback to the embedded pack,
  *   or no sprite, and does not wait for it: disconnected() runs on the system
- *   work queue, which the scan's restart and the advertising need, and which
- *   is the display's queue too under CONFIG_ZMK_DISPLAY_WORK_QUEUE_SYSTEM.
+ *   work queue, which the scan's restart and the advertising need.
  * - Advertising restarts from recycled(), not disconnected(): the connection
  *   object is still held there and bt_le_adv_start() fails with -ENOMEM.
  * - The transfer state needs no lock. The GATT callbacks, connected() and
@@ -111,26 +105,22 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/hci_types.h>
 #include <zephyr/bluetooth/uuid.h>
-#include <zephyr/drivers/flash.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/atomic.h>
-#include <zephyr/storage/flash_map.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
 #include <zmk/display.h>
 
-#include "ble_receiver.h"
 #include "sprite.h"
 #include "sprite_pack.h"
+#include "sprite_room.h"
 #include "status_observer.h"
 
-LOG_MODULE_REGISTER(beacon_receiver, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_receiver, CONFIG_BEACON_LOG_LEVEL);
 
-BUILD_ASSERT(IS_ENABLED(CONFIG_SOC_FLASH_NRF_PARTIAL_ERASE),
-             "the room's erase must run in slices, or a long erase drops the connection (ble_receiver.c)");
 BUILD_ASSERT(IS_ENABLED(CONFIG_BT_GAP_AUTO_UPDATE_CONN_PARAMS) &&
                  IS_ENABLED(CONFIG_BT_GAP_PERIPHERAL_PREF_PARAMS),
              "the device asks the central for its preferred connection parameters itself (ble_receiver.c)");
@@ -147,15 +137,6 @@ static const struct bt_uuid_128 data_uuid = BT_UUID_INIT_128(RECEIVER_UUID(2));
 #define ADV_INTERVAL 0x0664
 #define ADV_RETRY_MS 1000
 #define REPORT_VERSION 1
-#define ROOM_MEM DT_MEM_FROM_FIXED_PARTITION(DT_NODELABEL(sprite_partition))
-#define ROOM_OFFSET FIXED_PARTITION_OFFSET(sprite_partition)
-#define ROOM_SIZE FIXED_PARTITION_SIZE(sprite_partition)
-#define PAGE_SIZE 4096
-/* A call that ends inside one of the driver's radio-synced slots: 64 words take
- * about 3 ms of its 7.5, after 1.7 for the radio to stop. The driver slices a
- * longer write itself, but times each slice's 7.5 ms from the slice's own
- * start, so the slice runs past the end of its slot. */
-#define FLASH_WRITE_SIZE 256
 #define DISPLAY_WAIT_MS 1000
 /* Every BEGIN erases the room's first page, where a pack's header lies, blank
  * or not, and any central may send one: the ration bounds that page's wear,
@@ -168,16 +149,6 @@ static const struct bt_uuid_128 data_uuid = BT_UUID_INIT_128(RECEIVER_UUID(2));
  * LINK_IDLE_S lies under the minute after which the screen greys. */
 #define LINK_IDLE_S 30
 #define LINK_TRANSFER_S 150
-
-BUILD_ASSERT(ROOM_OFFSET % PAGE_SIZE == 0 && ROOM_SIZE % PAGE_SIZE == 0,
-             "the sprite room is erased by the page (ble_receiver.c)");
-/* room() reads at CONFIG_FLASH_BASE_ADDRESS, where only the chosen zephyr,flash
- * is mapped. The partition's memory node: DT_MTD_FROM_FIXED_PARTITION() is the
- * flash controller. An external chip's partition has none, and DT_SAME_NODE()
- * does not compile on an invalid node. */
-BUILD_ASSERT(COND_CODE_1(DT_NODE_EXISTS(ROOM_MEM),
-                         (DT_SAME_NODE(ROOM_MEM, DT_CHOSEN(zephyr_flash))), (0)),
-             "sprite_partition must lie in the SoC's own flash: the player reads it in place (ble_receiver.c)");
 
 enum { OP_BEGIN = 0x01, OP_COMMIT = 0x02, OP_END = 0x03 };
 enum { STATE_IDLE = 0, STATE_RECEIVING = 1 };
@@ -223,8 +194,7 @@ struct report {
 static struct bt_conn *current;
 static struct report xfer = {.version = REPORT_VERSION};
 
-static const struct device *const flash = FIXED_PARTITION_DEVICE(sprite_partition);
-static uint8_t page_buf[PAGE_SIZE];
+static uint8_t page_buf[SPRITE_ROOM_PAGE];
 static size_t page_fill;
 static uint32_t stored;
 /* The uptimes from which the last ERASES_A_DAY erases no longer count, the
@@ -232,27 +202,12 @@ static uint32_t stored;
 static int64_t erase_expiry[ERASES_A_DAY];
 static size_t erase_next;
 
-static const uint8_t *room(void) { return (const uint8_t *)(CONFIG_FLASH_BASE_ADDRESS + ROOM_OFFSET); }
-
-const uint8_t *beacon_receiver_stored_pack(size_t *avail) {
-    uint32_t total;
-
-    *avail = ROOM_SIZE;
-    return sprite_pack_valid(room(), ROOM_SIZE, &total) ? room() : NULL;
-}
-
-/* Stops at the first error: a write that timed out has already held the BT RX
- * queue for the driver's half minute. */
 static int flush_page(void) {
     const size_t len = ROUND_UP(page_fill, sizeof(uint32_t));
     const uint32_t start = k_uptime_get_32();
-    int err = 0;
 
     memset(page_buf + page_fill, 0xff, len - page_fill);
-    for (size_t off = 0; off < len && err == 0; off += FLASH_WRITE_SIZE) {
-        err = flash_write(flash, ROOM_OFFSET + stored + off, page_buf + off,
-                          MIN(FLASH_WRITE_SIZE, len - off));
-    }
+    const int err = beacon_sprite_room_write(stored, page_buf, len);
     xfer.flash_err = err;
     xfer.store_ms += k_uptime_get_32() - start;
     stored += page_fill;
@@ -265,9 +220,9 @@ static int flush_page(void) {
  * disconnected() only queues its fallback. One item at a time: display_busy is
  * set for the item until it has run, so a wait that timed out leaves the next
  * request refused rather than racing a late run (the semaphore alone would
- * take that run for the new item's). done() gives before it clears: a request
- * let in by the clear then finds the late give counted, and its k_sem_reset()
- * drops it. */
+ * take that run for the new item's). done() clears display_busy and gives the
+ * semaphore in one step: a request let in by the clear then finds a late give
+ * counted, and its k_sem_reset() drops it. */
 static K_SEM_DEFINE(display_done, 0, 1);
 static atomic_t display_busy;
 /* The outstanding freeze's or show's request: taken by the item when it runs
@@ -279,9 +234,15 @@ static bool shown;
 
 static bool take_request(void) { return atomic_cas(&display_wanted, 1, 0); }
 
+/* The BT RX queue outranks this thread: without the lock it would run on from
+ * the give before the clear, and a BEGIN whose erase fails at once (the driver
+ * could not queue its slots) would find its fallback refused and leave the
+ * sprite frozen. */
 static void done(void) {
+    k_sched_lock();
     k_sem_give(&display_done);
     atomic_clear(&display_busy);
+    k_sched_unlock();
 }
 
 static void freeze(struct k_work *work) {
@@ -296,7 +257,7 @@ static void freeze(struct k_work *work) {
 static void show(struct k_work *work) {
     ARG_UNUSED(work);
     if (take_request()) {
-        shown = beacon_sprite_show(room(), ROOM_SIZE);
+        shown = beacon_sprite_show(beacon_sprite_room(), SPRITE_ROOM_SIZE);
     } else {
         /* END reported RESULT_REJECTED; this also thaws the sprite. */
         beacon_sprite_show(NULL, 0);
@@ -388,7 +349,6 @@ static void drop_link(struct k_work *work) {
 
     int err = bt_conn_disconnect(current, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
     LOG_WRN("the central stayed too long, disconnecting it (%d)", err);
-    ARG_UNUSED(err);
 }
 
 static K_WORK_DELAYABLE_DEFINE(drop_link_work, drop_link);
@@ -396,17 +356,18 @@ static K_WORK_DELAYABLE_DEFINE(drop_link_work, drop_link);
 static void fill_report(struct bt_conn *conn) {
     struct bt_conn_info info;
     const uint8_t *pack = beacon_sprite_pack();
+    const uint8_t *room = beacon_sprite_room();
     size_t len = 0;
     const char *name = "";
 
-    xfer.source = pack == NULL ? SOURCE_NONE : pack == room() ? SOURCE_ROOM : SOURCE_EMBEDDED;
+    xfer.source = pack == NULL ? SOURCE_NONE : pack == room ? SOURCE_ROOM : SOURCE_EMBEDDED;
     /* During a transfer the room's pack is being erased under the frozen
      * sprite: its name is gone, the picture is still on the screen. After a
      * failed one it stays gone until the fallback has run, which display_busy
      * tells: disconnected() does not wait for it, and the wait of end() or
      * refuse_flash() may have run out. */
-    if (pack != NULL && (pack != room() || (xfer.state != STATE_RECEIVING &&
-                                              !atomic_get(&display_busy)))) {
+    if (pack != NULL &&
+        (pack != room || (xfer.state != STATE_RECEIVING && !atomic_get(&display_busy)))) {
         name = sprite_pack_name(pack, &len);
     }
     memset(xfer.name, 0, sizeof(xfer.name));
@@ -447,7 +408,7 @@ static ssize_t begin(const uint8_t *in, uint16_t len) {
         return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
     }
     const uint32_t expected = sys_get_le32(&in[1]);
-    if (expected == 0 || expected > ROOM_SIZE || xfer.state == STATE_RECEIVING) {
+    if (expected == 0 || expected > SPRITE_ROOM_SIZE || xfer.state == STATE_RECEIVING) {
         return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
     }
     if (k_uptime_get() < erase_expiry[erase_next]) {
@@ -470,11 +431,11 @@ static ssize_t begin(const uint8_t *in, uint16_t len) {
     page_fill = 0;
     stored = 0;
     const uint32_t start = k_uptime_get_32();
-    xfer.flash_err = flash_erase(flash, ROOM_OFFSET, ROUND_UP(expected, PAGE_SIZE));
+    xfer.flash_err = beacon_sprite_room_erase(expected);
     xfer.erase_ms = k_uptime_get_32() - start;
     /* ROUND_UP computes in unsigned long: the cast keeps %u honest. */
     LOG_INF("begin: %u bytes expected, %u pages erased in %u ms (%d)", expected,
-            (unsigned int)(ROUND_UP(expected, PAGE_SIZE) / PAGE_SIZE), xfer.erase_ms,
+            (unsigned int)(ROUND_UP(expected, SPRITE_ROOM_PAGE) / SPRITE_ROOM_PAGE), xfer.erase_ms,
             xfer.flash_err);
     return xfer.flash_err == 0 ? len : refuse_flash();
 }
@@ -489,7 +450,8 @@ static ssize_t end(uint16_t len) {
         end_transfer(RESULT_FLASH_ERROR);
     } else if (xfer.received != xfer.expected) {
         end_transfer(RESULT_SHORT);
-    } else if (!sprite_pack_valid(room(), xfer.expected, &total) || total != xfer.expected) {
+    } else if (!sprite_pack_valid(beacon_sprite_room(), xfer.expected, &total) ||
+               total != xfer.expected) {
         end_transfer(RESULT_NOT_A_PACK);
     } else {
         end_transfer(on_display(&show_work) && shown ? RESULT_SHOWN : RESULT_REJECTED);
@@ -545,7 +507,7 @@ static ssize_t write_data(struct bt_conn *conn, const struct bt_gatt_attr *attr,
     ARG_UNUSED(flags);
 
     if (xfer.state != STATE_RECEIVING || xfer.received + len > xfer.expected ||
-        page_fill + len > PAGE_SIZE) {
+        page_fill + len > SPRITE_ROOM_PAGE) {
         return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
     }
     memcpy(page_buf + page_fill, buf, len);

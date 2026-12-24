@@ -1,12 +1,10 @@
 # Build matrix: the single source of board/shield pairs for CI
 # (.github/workflows/zmk-build.yml), the release (release.yml) and the local
-# build (scripts/build.sh). zmk-build.yml and build.sh read it with the same
-# awk, which takes less than ZMK's build.yaml form: each include: item is block
+# build (scripts/build.sh), which read it through `scripts/zmk-west.sh pairs`.
+# That takes less than ZMK's build.yaml form: each include: item is block
 # style, with one board: and one shield:, both unquoted and with no comment
-# after them. Other keys (snippet, cmake-args, artifact-name) and a flow-style
-# item ({ board: ..., shield: ... }) are dropped without a message. An item
-# with two shields or none breaks scripts/build.sh and skips CI's check that
-# config/<shield>.conf took.
+# after them, and an item of another form stops the build. Other keys (snippet,
+# cmake-args, artifact-name) are dropped without a message.
 ---
 include:
   - board: xiao_ble/nrf52840/zmk

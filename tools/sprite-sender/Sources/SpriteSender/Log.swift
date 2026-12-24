@@ -1,12 +1,12 @@
 import Foundation
 
-/// stderr, one stamped line each. launchd keeps the file (dotfiles'
-/// LaunchAgent). No line names a GIF, a path into the collection, the
-/// sprite name, its length, the GIF's number or how many GIFs the rotation
-/// holds: the log lives outside every repository, but a line is what gets
-/// pasted. The number names the subject, as a rare length does matched against
-/// the public list of names, and the count of an open range over a public
-/// collection gives the range's first number, the GIF of a run without a state.
+/// stderr, one stamped line each; a LaunchAgent's StandardErrorPath keeps them
+/// in a file. No line names a GIF, a path into the collection, the sprite name,
+/// its length, the GIF's number or how many GIFs the rotation holds: the log
+/// lives outside every repository, but a line is what gets pasted. The number
+/// names the subject, as a rare length does matched against the public list of
+/// names, and the count of an open range over a public collection gives the
+/// range's first number, the GIF of a run without a state.
 ///
 /// Lines still tell something of the GIF:
 /// - the name's alphabet (the `name:` line, the report's `name=`) says whether

@@ -1,0 +1,91 @@
+/*
+ * Copyright (c) 2026 akira-toriyama
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * The keymap, and the central's own keys and battery; peripheral.overlay has
+ * the other half's. The delay of a mock event is the time to the event after
+ * it, and the first one's is also the time to itself.
+ */
+
+#include <behaviors.dtsi>
+#include <dt-bindings/zmk/keys.h>
+#include <dt-bindings/zmk/kscan_mock.h>
+
+&kscan {
+    rows = <3>;
+    columns = <3>;
+    /* Position 3 at 30 s, after the peripheral's last key. */
+    events = <
+        ZMK_MOCK_RELEASE(1,0,15000)
+        ZMK_MOCK_PRESS(1,0,100)
+        ZMK_MOCK_RELEASE(1,0,100)
+    >;
+};
+
+/* Long enough for another key to interrupt the hold 600 ms in, when the
+ * mod-tap's own press has gone out (peripheral.overlay). */
+&mt { tapping-term-ms = <1000>; };
+
+/ {
+    chosen { zmk,battery = &battery; };
+
+    battery: battery {
+        compatible = "beacon-sim-battery";
+        level = <82>;
+    };
+
+    behaviors {
+        /* Presses the modifier at key down and takes it back when the key
+         * turns out a tap: the broadcaster has to tell the two apart. */
+        eager_mt: eager_mod_tap {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            flavor = "hold-preferred";
+            tapping-term-ms = <200>;
+            hold-while-undecided;
+            bindings = <&kp>, <&kp>;
+        };
+
+        /* Presses the modifier only while ZMK handles the next key's keycode,
+         * which the broadcaster has seen by then. */
+        lazy_sk: lazy_sticky_key {
+            compatible = "zmk,behavior-sticky-key";
+            #binding-cells = <1>;
+            release-after-ms = <2000>;
+            lazy;
+            bindings = <&kp>;
+        };
+
+        /* Presses its letter while ZMK handles the press of the next key, with
+         * that press's timestamp. The term lets that key come 700 ms later. */
+        td: tap_dance {
+            compatible = "zmk,behavior-tap-dance";
+            #binding-cells = <0>;
+            tapping-term-ms = <1000>;
+            bindings = <&kp G>, <&kp H>;
+        };
+    };
+
+    combos {
+        compatible = "zmk,combos";
+        /* Three keys, of which the test presses two: ZMK holds both back until
+         * the timeout and then raises the second one again. */
+        unfinished {
+            timeout-ms = <1000>;
+            key-positions = <0 1 2>;
+            bindings = <&kp Z>;
+        };
+    };
+
+    keymap {
+        compatible = "zmk,keymap";
+        default_layer {
+            bindings = <
+                &kp A         &kp B               &kp C
+                &kp D         &eager_mt LSHIFT E  &mt LCTRL F
+                &lazy_sk LALT &td                 &none
+            >;
+        };
+    };
+};

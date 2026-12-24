@@ -36,6 +36,11 @@ final class ConfigTests: XCTestCase {
             (#"{"front": "f", "state": "s", "names": ""}"#, .emptyPath("names"), "names is empty"),
             (#"{"front": "f", "state": "s", "range": "1, 3"}"#, .badRange,
              #"range is not "<first> ~ <last>" or "<first> ~" (ASCII digits from 1, the ASCII tilde)"#),
+            (#"{"front": "f", "state": "s", "device": 1}"#, .notAString("device"), "device is not a string"),
+            (#"{"front": "f", "state": "s", "device": ""}"#, .badDevice,
+             "device is not an identifier that `sprite-sender list` prints"),
+            (#"{"front": "f", "state": "s", "device": "Prospector Dongle"}"#, .badDevice,
+             "device is not an identifier that `sprite-sender list` prints"),
         ]
         for (json, error, text) in errors {
             XCTAssertThrowsError(try SenderConfig(json: Data(json.utf8), base: URL(fileURLWithPath: "/x/")), json) {
@@ -56,12 +61,12 @@ final class ConfigTests: XCTestCase {
         ] {
             XCTAssertThrowsError(try SenderConfig(json: Data(json.utf8), base: base), json) {
                 XCTAssertEqual($0 as? SenderConfig.Error, .unknownKey(key), json)
-                XCTAssertEqual("\($0)", "\"\(key)\" is not a key (front, back, state, range, names)")
+                XCTAssertEqual("\($0)", "\"\(key)\" is not a key (front, back, state, range, names, device)")
             }
         }
-        let all = #"{"front": "f", "back": "b", "state": "s", "range": "1 ~ 649", "names": "n"}"#
+        let all = #"{"front": "f", "back": "b", "state": "s", "range": "1 ~ 649", "names": "n", "device": "00000000-0000-4000-8000-00000000000A"}"#
         XCTAssertNoThrow(try SenderConfig(json: Data(all.utf8), base: base))
-        let nulls = #"{"front": "f", "back": null, "state": "s", "range": null, "names": null}"#
+        let nulls = #"{"front": "f", "back": null, "state": "s", "range": null, "names": null, "device": null}"#
         XCTAssertEqual(try SenderConfig(json: Data(nulls.utf8), base: base),
                        try SenderConfig(json: Data(#"{"front": "f", "state": "s"}"#.utf8), base: base),
                        "an optional key set to null counts as left out")
@@ -89,6 +94,13 @@ final class ConfigTests: XCTestCase {
         let c = try SenderConfig(json: Data(#"{"front": "f", "state": "s", "names": "names.csv"}"#.utf8), base: base)
         XCTAssertEqual(c.namesFile?.path, "/x/names.csv")
         XCTAssertNil(try SenderConfig(json: Data(#"{"front": "f", "state": "s"}"#.utf8), base: base).namesFile)
+    }
+
+    func testDeviceIsAnIdentifierOrLeftOut() throws {
+        let base = URL(fileURLWithPath: "/x/")
+        let c = try SenderConfig(json: Data(#"{"front": "f", "state": "s", "device": "00000000-0000-4000-8000-00000000000a"}"#.utf8), base: base)
+        XCTAssertEqual(c.device, UUID(uuidString: "00000000-0000-4000-8000-00000000000A"))
+        XCTAssertNil(try SenderConfig(json: Data(#"{"front": "f", "state": "s"}"#.utf8), base: base).device)
     }
 }
 

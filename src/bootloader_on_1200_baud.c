@@ -40,7 +40,7 @@
 #include "screen_dump.h"
 #endif
 
-LOG_MODULE_REGISTER(beacon_bootloader_on_1200_baud, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_bootloader_on_1200_baud, CONFIG_BEACON_LOG_LEVEL);
 
 #define TOUCH_BAUD 1200
 #define REBOOT_DELAY_MS 250

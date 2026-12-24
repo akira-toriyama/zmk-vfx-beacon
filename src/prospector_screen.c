@@ -5,8 +5,9 @@
  *
  * ZMK custom status screen for the prospector shield: the HP bar (hp_bar.h)
  * along the bottom and, with CONFIG_BEACON_SPRITE, the sprite (sprite.h)
- * above it, filling the space between the panel's top edge and the bar,
- * SPRITE_INSET_PX in from the edges and standing on the bar.
+ * above it, standing on the bar at the largest size of its proportions that
+ * fits the space up to the panel's top edge, SPRITE_INSET_PX in from the top
+ * and side edges.
  *
  * The screen must not render through a layer (no opa_layered, transform,
  * blend mode or bitmap mask on it): sprite.c's blit() writes into the display
@@ -37,19 +38,27 @@
 #include "sprite.h"
 #endif
 
-LOG_MODULE_REGISTER(beacon_screen, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(beacon_screen, CONFIG_BEACON_LOG_LEVEL);
 
 /* ZMK's activity returns to active only on the device's own key, sensor and
  * pointing events (zmk app/src/activity.c), which this device never raises:
  * the option would blank the display CONFIG_ZMK_IDLE_TIMEOUT after boot and
  * stop the display tick, and every lv_timer with it, for good. */
 BUILD_ASSERT(!IS_ENABLED(CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE),
-             "CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE blanks a device without keys for good; "
-             "CONFIG_BEACON_SCREEN_OFF_AFTER_S turns this screen off (prospector_screen.c)");
+             "CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE blanks a device without keys for good: set it to n "
+             "(prospector_screen.c)");
+
+/* The screen has run only on the shield's 16 KiB stack. On the system work
+ * queue, ZMK's default, LVGL's render and the sprite's inflate would have that
+ * queue's 3 KiB, which is untried. */
+BUILD_ASSERT(IS_ENABLED(CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED),
+             "the status screen is untried on the stack of the system work queue: set "
+             "CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y and "
+             "CONFIG_ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE=16384 (prospector_screen.c)");
 
 /* A payload older than this greys the HP bar. The broadcaster sends one every
  * BEACON_PAYLOAD_INTERVAL_MS, so lost ones never come near it; a minute also
- * rides out a reboot or reflash of the Imprint Dongle without greying the
+ * rides out a reboot or reflash of the keyboard's central without greying the
  * screen, and the battery levels shown change far slower than that. */
 #define STALE_AFTER_MS 60000
 #define REFRESH_MS 500
@@ -66,13 +75,14 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_ZMK_DISPLAY_BLANK_ON_IDLE),
 #define LOG_PERIOD_MS 60000
 
 #if IS_ENABLED(CONFIG_BEACON_SPRITE_EMBEDDED)
-/* CMakeLists.txt passes the GIF's size; sprite.c scales it up, never down,
- * and checks a received pack against the same box at run time. The messages
- * avoid apostrophes, which GCC prints escaped. */
-BUILD_ASSERT(BEACON_SPRITE_GIF_W <= SPRITE_BOX_W,
+/* CMakeLists.txt passes the size of the pack's canvas: the box that the GIF's
+ * pictures ink together, its transparent margin cut off. sprite.c scales it up,
+ * never down, and checks a received pack against the same box at run time. The
+ * messages avoid apostrophes, which GCC prints escaped. */
+BUILD_ASSERT(BEACON_SPRITE_CANVAS_W <= SPRITE_BOX_W,
              "CONFIG_BEACON_SPRITE_GIF is wider than the sprite box: the panel width less "
              "SPRITE_INSET_PX on each side (prospector_screen.c)");
-BUILD_ASSERT(BEACON_SPRITE_GIF_H <= SPRITE_BOX_H,
+BUILD_ASSERT(BEACON_SPRITE_CANVAS_H <= SPRITE_BOX_H,
              "CONFIG_BEACON_SPRITE_GIF is taller than the sprite box: the panel height less "
              "SPRITE_INSET_PX above and the HP bar box and margin below, a row taller with "
              "the name row, CONFIG_BEACON_HP_BAR_NAME_ROW (prospector_screen.c, hp_bar.h)");
@@ -90,7 +100,7 @@ static void refresh(lv_timer_t *timer) {
 
     const bool changed = beacon_hp_bar_show(&now, fresh);
 
-    if (IS_ENABLED(CONFIG_LOG) && (changed || now_ms - logged_ms >= LOG_PERIOD_MS)) {
+    if (IS_ENABLED(CONFIG_BEACON_LOG_INF) && (changed || now_ms - logged_ms >= LOG_PERIOD_MS)) {
         logged_ms = now_ms;
         LOG_INF("screen left %u right %u (%s, payload %d ms ago, %u keystrokes)", now.left,
                 now.right, fresh ? "fresh" : "stale", now.received ? (int)MIN(age_ms, INT32_MAX) : -1,
@@ -105,8 +115,8 @@ lv_obj_t *zmk_display_status_screen(void) {
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* The HP bar first: the sprite names it, and moves itself to the front
-     * of the screen's children (sprite.c). */
+    /* The HP bar first: the sprite names it, and makes itself the screen's
+     * first child (sprite.c). */
     beacon_hp_bar_create(screen, SCREEN_W);
 #if IS_ENABLED(CONFIG_BEACON_SPRITE)
     const lv_area_t box = {

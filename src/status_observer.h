@@ -25,10 +25,10 @@ struct beacon_status {
     int64_t last_ms;
     /* Key presses on the keyboard since the first payload, accumulated from
      * the payload's 8-bit counter (status_payload.h) as the difference between
-     * consecutive payloads, so a lost payload drops no press. A keyboard that
-     * rebooted restarts its counter: a difference above KEYS_DELTA_MAX
-     * (status_observer.c) is taken for that and not counted, a smaller one
-     * reads as that many presses once. */
+     * consecutive payloads, so a lost payload drops no press. Not counted: the
+     * presses of a gap, payloads more than KEYS_GAP_MS apart
+     * (status_observer.c), and a difference above KEYS_DELTA_MAX, the counter
+     * starting over. */
     uint32_t keystrokes;
     /* k_uptime_get() of the last payload that raised keystrokes. */
     int64_t key_ms;
@@ -41,5 +41,6 @@ void beacon_status_get(struct beacon_status *out);
 
 /* Stops the scan (true) or starts it again (false), on the system work queue:
  * the sprite receiver pauses it for a connection (ble_receiver.c). While
- * paused the status goes stale: nothing else feeds it. */
+ * paused the status goes stale: nothing else feeds it, and the presses made
+ * meanwhile are not counted (keystrokes). */
 void beacon_observer_scan_pause(bool pause);

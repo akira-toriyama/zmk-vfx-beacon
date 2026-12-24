@@ -1,0 +1,7 @@
+# Copyright (c) 2026 akira-toriyama
+# SPDX-License-Identifier: MIT
+
+config BEACON_SIM_BATTERY
+    bool "Fuel gauge that always reads the level of its devicetree node"
+    default y
+    depends on DT_HAS_BEACON_SIM_BATTERY_ENABLED && SENSOR
