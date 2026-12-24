@@ -625,6 +625,12 @@ GitHub Actions, below).
 
 ### The screen
 
+![The screen: a dashed frame where the sprite goes and, under it, a dark box with the name SPRITE on its first row and HP on its second, beside a bar that is green for 70 % of its length and has 70/100 on it](docs/screen.svg)
+
+The figure is the screen with the left battery at 80 %, the right one at 60 %
+and a sprite named `SPRITE`. The dashed frame is not on the screen: it marks the
+sprite box, the space that a sprite is scaled to (The sprite, below).
+
 One battle-screen HP bar in a dark box along the bottom: `HP` and a bar with
 its value on it (`65/100`). Its length is the keyboard's battery: the mean
 of the payload's two batteries, or the one that has a reading (Then, as you want

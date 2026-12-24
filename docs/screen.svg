@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="568" height="488" viewBox="-2 -2 284 244">
+  <!-- The Prospector Dongle's screen, 280x240, one unit a pixel, with a made-up sprite name. The sizes and
+       colours are those of src/hp_bar.h, src/hp_bar.c and src/prospector_screen.c, the letters those of
+       LVGL's lv_font_unscii_16. The grey outline and the dashed frame are not on the screen: the outline
+       shows its edge on a dark page, the frame the sprite box. -->
+  <rect x="-1" y="-1" width="282" height="242" fill="#000000" stroke="#808080" stroke-width="2"/>
+  <g fill="none" stroke="#808080" stroke-width="2" stroke-dashoffset="3">
+    <path d="M2 3h276M2 171h276" stroke-dasharray="6 6"/>
+    <path d="M3 2v170M277 2v170" stroke-dasharray="6 4"/>
+  </g>
+  <rect x="13" y="173" width="254" height="54" rx="7" fill="#282828" stroke="#E0E0E0" stroke-width="2"/>
+  <rect x="62" y="210" width="194" height="12" rx="6" fill="#404848"/>
+  <rect x="62" y="210" width="136" height="12" rx="6" fill="#58D080"/>
+  <g shape-rendering="crispEdges">
+    <path fill="#E0E0E0"
+        d="M96 186h8v2h-8zM110 186h10v2h-10zM126 186h10v2h-10zM142 186h12v2h-12zM158 186h12v2h-12z
+        M174 186h12v2h-12zM94 188h4v4h-4zM102 188h4v2h-4zM110 188h4v4h-4zM118 188h4v4h-4zM126 188h4v4h-4z
+        M134 188h4v4h-4zM146 188h4v10h-4zM162 188h4v12h-4zM174 188h4v4h-4zM96 192h8v2h-8zM110 192h10v2h-10z
+        M126 192h10v2h-10zM174 192h10v2h-10zM102 194h4v4h-4zM110 194h4v6h-4zM126 194h4v6h-4zM132 194h4v2h-4z
+        M174 194h4v4h-4zM94 196h4v2h-4zM134 196h4v4h-4zM96 198h8v2h-8zM142 198h12v2h-12zM174 198h12v2h-12z"/>
+    <path fill="#F8C048"
+        d="M24 209h4v6h-4zM32 209h4v6h-4zM40 209h10v2h-10zM40 211h4v4h-4zM48 211h4v4h-4zM24 215h12v2h-12z
+        M40 215h10v2h-10zM24 217h4v6h-4zM32 217h4v6h-4zM40 217h4v6h-4z"/>
+    <path fill="#FFFFFF"
+        d="M113 209h12v2h-12zM131 209h8v2h-8zM155 209h4v2h-4zM165 209h4v2h-4zM179 209h8v2h-8zM195 209h8v2h-8z
+        M121 211h4v4h-4zM129 211h4v4h-4zM137 211h4v2h-4zM153 211h4v2h-4zM163 211h6v2h-6zM177 211h4v4h-4z
+        M185 211h4v2h-4zM193 211h4v4h-4zM201 211h4v2h-4zM135 213h6v2h-6zM151 213h4v2h-4zM165 213h4v8h-4z
+        M183 213h6v2h-6zM199 213h6v2h-6zM119 215h4v2h-4zM129 215h6v2h-6zM137 215h4v6h-4zM149 215h4v2h-4z
+        M177 215h6v2h-6zM185 215h4v6h-4zM193 215h6v2h-6zM201 215h4v6h-4zM117 217h4v6h-4zM129 217h4v4h-4z
+        M147 217h4v2h-4zM177 217h4v4h-4zM193 217h4v4h-4zM145 219h4v2h-4zM131 221h8v2h-8zM143 221h4v2h-4z
+        M161 221h12v2h-12zM179 221h8v2h-8zM195 221h8v2h-8z"/>
+  </g>
+</svg>
