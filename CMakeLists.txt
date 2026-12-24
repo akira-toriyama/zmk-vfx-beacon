@@ -23,7 +23,7 @@ target_sources_ifdef(CONFIG_BEACON_STATUS_BROADCAST app PRIVATE src/status_broad
 # What a sprite pack must leave of the LVGL pool, for the screen's widgets and
 # timers and the draw tasks, whose allocations nothing checks. On hardware the
 # pool peaks 3,852 bytes above the sprite's block. An HP bar at 5 or less adds
-# at most 0.8 KB, the layer through which LVGL draws so short a bar (measured on
+# at most 0.9 KB, the layer through which LVGL draws so short a bar (measured on
 # a 64-bit host). The build holds an embedded GIF to the reserve below, and
 # src/sprite.c every pack that it opens.
 if(CONFIG_BEACON_SPRITE)
