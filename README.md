@@ -448,18 +448,38 @@ Three routes, by what you have (Then, as you want them: a sprite, above):
   katakana (A sprite image from GitHub Actions, below). One sprite an image:
   another sprite is another run and another flash. The sprite is the front view
   alone and does not turn while a modifier is held (The sprite, below).
-- **Docker: a local build.** `python3 tools/sprite_fetch.py --number <n>
-  --lang en --out <dir>` fetches the number's GIF as `<dir>/sprite.gif` and writes
-  its name into `<dir>/sprite.conf` (`--lang ja` for the katakana name, as the
-  sender names it; the Actions route's repository inputs are its flags), and
-  `./scripts/build.sh --sprite <dir>/sprite.gif --sprite-name <that name>`
-  builds `firmware/prospector-sprite.uf2` (Building this repository, below).
-  Keep `<dir>` outside every repository (a clone of this one ignores the
-  files the tool writes there), and keep both commands' output out of anything
-  public: it can point to the GIF (Limits, below).
+- **Docker: a local build.** Two commands in a clone of this repository:
+
+  ```sh
+  python3 tools/sprite_fetch.py --number <n> --lang en --out <dir>
+  ./scripts/build.sh --sprite-conf <dir>/sprite.conf   # firmware/prospector-sprite.uf2
+  ```
+
+  The first fetches the number's GIF as `<dir>/sprite.gif` and writes the GIF's
+  path and the sprite's name into `<dir>/sprite.conf`, which the second embeds.
+  `--lang ja` gives the katakana name, as the sender does; the Actions route's
+  repository inputs are flags of the same names. Keep `<dir>` outside every
+  repository (a clone of this one ignores the files the tool writes there), and
+  keep both commands' output out of anything public: it can point to the GIF
+  (Limits, below).
+
+  Check the clone out at the commit that your keyboard's config pins, the
+  module's `revision` (The least, step 1): `git checkout <revision>`. The build
+  takes the clone as it is, and an image whose payload has another version than
+  the keyboard's shows a grey `HP`.
+
+  The build does not read your config repository either. Copy its
+  `config/prospector.conf` and `config/prospector.overlay`, where you have them,
+  into the clone's `config/`, or give single lines of the conf as
+  `--kconfig CONFIG_NAME=VALUE`.
+
   The image keeps the receiver, so the embedded pack, the front view alone, is
   bounded at about 80 KB (Limits, below), and a pack in the sprite room plays
-  in its place.
+  in its place (Swapping the sprite over BLE, below, says how to empty the
+  room). With `--kconfig CONFIG_BEACON_SPRITE_RECEIVE=n` the image,
+  `firmware/prospector-sprite-kconfig.uf2`, has no receiver: the embedded sprite
+  always plays, its pack may take about 150 KB, and the sprite sender cannot
+  reach the device (built, not tried on hardware).
 - **A Mac: the sprite sender.** The image stays as it is and the sprite
   changes over BLE, a different one every morning from a LaunchAgent, below.
   This is the one route with the back view.
@@ -468,33 +488,39 @@ Three routes, by what you have (Then, as you want them: a sprite, above):
 
 What it takes, beyond The sprite sender, below:
 
-- **A device with the receiver**: the default image, the one your config's
-  CI builds (The least, steps 3 and 4) or `./scripts/build.sh prospector`
-  (not the image of the release v0.1.0, which has no receiver). The
-  Actions route's image has no receiver, so a device that runs it is flashed
-  with the default image first, and the room, which that image left alone,
-  plays again.
+- **A device with the receiver**: the default image, the one your config's CI
+  builds (The least, steps 3 and 4) or `./scripts/build.sh prospector` in a
+  clone at your keyboard's commit (the Docker route, above), and not the image
+  of the release v0.1.0, which has no receiver. The Actions route's image has no
+  receiver, so a device that runs it is flashed with the default image first,
+  and the room, which that image left alone, plays again.
 - **A Mac on macOS 26 or later** (the app's minimum, below which it does not
   run) with that macOS's Swift 6 toolchain (Xcode or the Command Line Tools)
   and `/usr/bin/python3`, which runs the tools. There is no prebuilt app:
   `cd tools/sprite-sender && ./package.sh` builds and signs
   `SpriteSender.app`.
-- **A signing identity**, so that the Bluetooth permission survives a
-  rebuild: `package.sh` signs with the self-signed identity `chord-dev` of
-  the login keychain when it finds one, and `SIGN_IDENTITY=<name>` names
-  another; without one it signs ad hoc, and macOS asks again after every
-  build. Keychain Access makes one (Certificate Assistant, Create a
-  Certificate, of the type Code Signing; untried here), and
-  [chord](https://github.com/akira-toriyama/chord)'s `setup-signing-cert.sh`
-  makes one named `chord-dev`, `package.sh`'s default (it needs OpenSSL 3 on
-  the PATH, not macOS's LibreSSL, and then `security import`).
-- **The Bluetooth dialog answered once, for the app itself**: macOS asks the
-  first time the app uses Bluetooth and keys the answer to what started the
-  process, so the first run goes through the LaunchAgent, below, while you
-  are at the Mac (`launchctl kickstart`), not through a terminal, which would
-  get the permission in the app's place. The app waits ten minutes for the
-  answer and exits 1 without one, as it does when refused (System Settings,
-  Privacy & Security, Bluetooth); a morning run finds nobody to answer.
+- **A signing identity**, so that the app's own Bluetooth permission survives a
+  rebuild. `package.sh` signs with the self-signed identity `sprite-sender` of
+  the login keychain, or with the one that `SIGN_IDENTITY=<name>` names. When
+  the keychain has none of that name, it signs ad hoc, and macOS asks for the
+  app again after every build. Keychain Access makes one: Certificate Assistant,
+  Create a Certificate, with the name `sprite-sender` and the type Code Signing
+  (not tried here).
+- **The Bluetooth permission.** macOS gives it to the process that it holds
+  responsible for the run, and the signing identity counts only when that is the
+  app itself:
+
+  | What starts the app | Who needs the permission |
+  | --- | --- |
+  | launchd runs the app's executable, as the LaunchAgent below does | The app. |
+  | launchd runs a script that starts the app | The script's shell (seen with bash, not tried with `/bin/sh`). |
+  | You, from a terminal or an editor (`list`, for one) | The terminal or the editor. |
+
+  macOS asks the first time. So make the first run through the LaunchAgent while
+  you are at the Mac (`launchctl kickstart`, below): a run from a terminal gets
+  the permission for the terminal, and a morning run finds nobody to answer. The
+  app waits ten minutes for the answer and exits 1 without one, as it does when
+  refused (System Settings, Privacy & Security, Bluetooth).
 - **The collection**: a sparse, blobless clone of the sprites' directory
   (the whole repository is about 27 GB; this clone's `.git` is about 100 MB
   and takes about 15 s on a fast line):
@@ -507,9 +533,11 @@ What it takes, beyond The sprite sender, below:
 
   `front` is then
   `<dir>/sprites/pokemon/versions/generation-v/black-white/animated` and
-  `back` its `back/`. The names CSV is one file: `sprite_fetch.py` writes it
-  as `names.csv` beside the GIF it fetches (the local build, above), from the
-  pinned commit.
+  `back` its `back/`. The names CSV is one file:
+
+  ```sh
+  curl -fo <names.csv> https://raw.githubusercontent.com/PokeAPI/pokeapi/<commit>/data/v2/csv/pokemon_species_names.csv   # DEFAULTS' names_ref
+  ```
 - **`sender.json`** (The sprite sender, below): `front`, `back`, `names`, a
   `state` file of your own (its directory is made) and `range`. `"1 ~ 649"`
   is the longest run from 1 in which every number has a front view, a back
@@ -518,11 +546,11 @@ What it takes, beyond The sprite sender, below:
   them by their number. The name is the katakana one when it fits the bar,
   else the English one: the sender has no language setting (the Actions
   route defaults to English).
-- **Your Prospector Dongle alone in range**: the sender connects to the
-  first device it finds that advertises the receiver's service, without
-  telling which, and writes its room, which keeps nothing of the pack it had
-  (read from the code, not tried with two): a second Prospector Dongle in
-  range, someone else's or a spare, can get your sprite instead.
+- **Your Prospector Dongle named, when another is near**, someone else's or a
+  spare: put its identifier, from `sprite-sender list`, into `sender.json` as
+  `device`. Without that key the sender stops when it hears two, but it can miss
+  one of them and send your sprite to the wrong device, whose room keeps nothing
+  of the pack it had (The sprite sender, below).
 
 Then a dry run from a terminal,
 `SpriteSender.app/Contents/MacOS/sprite-sender daily --config <sender.json> --dry-run`,
@@ -569,20 +597,19 @@ now (the first run, which asks for Bluetooth, above), and
 next login (remove the file to be rid of it).
 `StartCalendarInterval` runs it at six every morning, and a run the Mac
 slept through happens at the next wake; `RunAtLoad` is false so that loading
-the agent sends nothing. A morning that fails (no device in range within
-30 s, a GIF the device refuses: exit 1) is skipped, and the next morning
-takes the next number. The log's lines tell things about the sprite (The
-sprite sender, below), and `~/Library/Logs` is read by you alone: keep the
-log out of anything public. The agent ends with the swap; for the keys of
+the agent sends nothing. A morning that fails (no device heard within 60 s,
+say, or a GIF that the device refuses) is skipped, and its GIF usually with it
+(The sprite sender, below, has the exit codes). The log's lines tell things
+about the sprite, and `~/Library/Logs` is read by you alone: keep the log out
+of anything public. The agent ends with the swap; for the keys of
 a keyboard running zmk-vfx-lantern to take the sprite's colours, the agent runs
 a script in the sender's place, the swap first (zmk-vfx-lantern's README, The
 host: every morning).
 
 Other pictures go the same ways: any directory of `<number>.gif` files runs
 through the sender, their back views in a directory of the same names;
-without `names` the name is the number, and a CSV without PokeAPI's columns
-is a config error (exit 2). The Actions route and `sprite_fetch.py` take
-another repository of such files with its commit (`sprites_repo`,
+without `names` the name is the number. The Actions route and `sprite_fetch.py`
+take another repository of such files at a full commit SHA of it (`sprites_repo`,
 `sprites_ref`, `sprites_dir`) and name the number from the default CSV
 unless `name` is given.
 
@@ -800,10 +827,12 @@ them out of anything public.
 The screen plays a sprite pack (The sprite pack, below) above the HP bar:
 centred, standing on the bar, and scaled to the largest size of its own
 proportions that fits the space above it, 2 px in from the panel's top and
-sides (a 100x100 px GIF, say, shows at 198x198, or 170x170 above a bar with a
-name row). A transparent margin in the GIF is cut off when the pack is made, so
-the drawing is the pixels the GIF inks, at whichever size the GIF padded them
-to. The pack comes from one of two places: the sprite room in flash, where a
+sides. The size that counts is the drawing's, the box that the GIF's pictures
+ink together: the converter cuts the transparent margin around it off. So a
+drawing of 100x100 px shows at 198x198, or 170x170 above a bar with a name row,
+however large the GIF around it is.
+
+The pack comes from one of two places: the sprite room in flash, where a
 Mac put it over BLE (Swapping the sprite over BLE, below), or the image, when
 `CONFIG_BEACON_SPRITE_GIF="<absolute path>"` made the build convert that one
 GIF, the front view, and embed the pack. At boot an image with the receiver
@@ -811,11 +840,11 @@ plays the room's pack when it is whole, else the embedded one, else nothing
 until a pack arrives. An image without the receiver plays the embedded one or
 nothing.
 
-While nobody types it plays at three quarters of the GIF's own tempo and stops
-only while the screen is off. While the keyboard is typed on it runs on the key
-presses instead: every
-press, any key, either half's on a split, queues eight visibly different
-frames. A render
+While nobody types it plays at three quarters of the GIF's own tempo. It stands
+still while the screen is off, during a transfer over BLE (Swapping the sprite
+over BLE, below) and during a screen dump (The serial port, above). While the
+keyboard is typed on it runs on the key presses instead: every press, any key,
+either half's on a split, queues eight visibly different frames. A render
 steps one of them while the queue holds one press's worth or less, and several
 at a time (skipping frames, so the sprite runs faster) as presses pile up.
 0.2 s after the last press arrived, the frames still queued are dropped and
@@ -856,78 +885,118 @@ clock).
 
 Limits:
 
-- Any GIF a browser plays (GIF87a or GIF89a, disposal 0-3, transparency,
-  interlace, local colour tables), with at least one frame and at most 255
-  colours in all, no larger than the sprite box once its transparent margin
-  is cut off: 276x198, or 276x170 with the name row (a sprite name, or the
-  receiver, which every build has unless its conf turns it off). A larger
-  GIF stops the build with `static assertion failed:
+- The GIF is GIF87a or GIF89a, with at least one frame and at most 255 colours
+  in all. Its frames are composed as browsers do it (disposal 0-3, transparency,
+  interlace, local colour tables), with two differences: a frame whose data does
+  not decode makes the converter refuse the GIF, where browsers play on, and a
+  frame is cut at the GIF's own canvas, which Chromium and Firefox enlarge for a
+  first frame that does not fit it.
+- The drawing is no larger than the sprite box: 276x198, or 276x170 with the name
+  row (a sprite name, or the receiver, which every build has unless its conf
+  turns it off). A larger one stops the build with `static assertion failed:
   "CONFIG_BEACON_SPRITE_GIF is wider than the sprite box: ..."` or `"... is
-  taller than the sprite box: ..."`. A GIF whose player (its canvas and
-  dictionary: two bytes a pixel with more than 15 colours, one otherwise, plus
-  8 KiB) does not fit the LVGL pool next to the screen stops it in CMake, and
-  the message names the `CONFIG_LV_Z_MEM_POOL_SIZE` that would fit. The
-  shield's pool grows from 48 KiB to 64 KiB when a sprite is configured: room
-  for any GIF of the box at 15 colours, or about 200x140 px beyond that.
-- Frame delays of 0 and 10 ms play as 100 ms, as browsers do (the converter
-  writes them so).
+  taller than the sprite box: ..."`.
+- The sprite's canvas and dictionary (together two bytes a pixel of the drawing
+  with more than 15 colours, one otherwise) and 8 KiB for the screen fit the LVGL
+  pool, `CONFIG_LV_Z_MEM_POOL_SIZE`. A GIF that needs more stops the build in
+  CMake, and the message names the size that would fit. The shield's pool is
+  64 KiB, room for any drawing of the box at 15 colours, or about 200x140 px with
+  more. It is 48 KiB only in a build with neither the receiver nor an embedded
+  GIF.
+- A frame's delay is the one a browser plays, 20 ms or more (a GIF's 0 and 10 ms
+  play as 100 ms): the device refuses a pack with a shorter one, and plays at
+  three quarters of that tempo.
 - An embedded pack must fit the image's flash next to the code: about 150 KB
   with the receiver off (`CONFIG_BEACON_SPRITE_RECEIVE=n`), about 80 KB with
   it (the code partition is 356 KiB, the sprite room cut from it;
   `sprite_pack.py pack` prints a pack's bytes). With the receiver off, an
   overlay that gives the room back to the code raises it to about 540 KB
   (Then, as you want them: no receiver). One too large fails at the
-  link, with ``region `FLASH' overflowed by N bytes``, not in CMake.
+  link, with ``region `FLASH' overflowed by N bytes``, not in CMake. This limit
+  is the embedded pack's alone: a received one goes into the sprite room, which
+  holds 384 KiB.
 - The GIF is a personal file and never enters a repository: build locally with
   `./scripts/build.sh --sprite <gif>` (`firmware/prospector-sprite.uf2`), or in
   your own GitHub Actions run (A sprite image from GitHub Actions, below).
   `--sprite-name <text>` adds the name (15 bytes of UTF-8 at most, printable
-  ASCII or katakana, without a double quote, a backslash or `??`); it names
-  the GIF's subject, so it stays out of
-  repositories like the GIF, and the script prints neither. Its output still
-  tells something of the GIF: the GIF's size, CMake's `Sprite:` line and the
-  image's FLASH use can name a GIF of a public collection to someone who has
-  it, and the name's alphabet says whether its katakana name fit. So keep the
-  build's output out of anything public, like the sender's lines (The sprite
-  sender, below). CI and the release
-  build without an embedded sprite or a name: that image shows the sprite
-  received last, or none.
-- A received pack has the same limits, checked when it is opened: one that
-  exceeds the box or the pool is refused, and the report says so.
+  ASCII or katakana, without a double quote, a backslash or `??`); it names the
+  GIF's subject, so it stays out of repositories like the GIF, and the script
+  prints neither. Its output still tells something of the GIF: the GIF's size,
+  CMake's `Sprite:` line and the image's FLASH use can name a GIF of a public
+  collection to someone who has it, and the name's alphabet says whether its
+  katakana name fit. So keep the build's output out of anything public, like the
+  sender's lines (The sprite sender, below). The release's image has no embedded
+  sprite and no name: it shows the sprite received last, or none.
+- A received pack is held to the box and the pool too, when the device opens it.
+  It refuses one that exceeds either or breaks a rule of the format (The sprite
+  pack, below), says so in its report, and plays the embedded sprite, or none.
+  The device decodes a picture after the first only when its frame comes, so a
+  pack with a broken one plays up to it. Then the embedded sprite, or none, takes
+  its place, and the same happens at every boot until another transfer.
+  `sprite_pack.py` makes no such pack.
 
 ### Swapping the sprite over BLE
 
 With `CONFIG_BEACON_SPRITE_RECEIVE` (on by default for the shield; `=n` in a
-consumer's `prospector.conf` turns it off) the device advertises connectably
-as `Prospector Dongle` about once a second and offers one GATT service through
+consumer's `prospector.conf` turns it off) the device advertises connectably as
+`Prospector Dongle` about once a second and offers one GATT service through
 which a central writes a sprite pack into the sprite room, a 384 KiB flash
-partition the shield overlay cuts from the code partition; any pack up to
-that size goes in. The new sprite plays as soon
-as the transfer ends, named as the pack says, and plays again after a reboot
-or a reflash (the UF2 bootloader leaves the room alone). During the transfer
-the last picture stays on the screen; a transfer that fails, or a pack that
-does not fit the box or the LVGL pool, brings the embedded sprite back, or no
-sprite. The keyboard's status is not received while a central is connected:
-the screen greys only after a minute without it, and a dark screen lights at the
-first key press after the connection ends.
+partition the shield overlay cuts from the code partition; any pack up to that
+size goes in. The new sprite plays as soon as the transfer ends, named as the
+pack says, and plays again after a reboot or a reflash (the UF2 bootloader
+leaves the room alone). During the transfer the last picture stays on the
+screen; a transfer that fails, or a pack that the device refuses (Limits,
+above), brings the embedded sprite back, or no sprite. The keyboard's status is
+not received while a central is connected: the screen greys only after a minute
+without it, and a dark screen lights at the first key press after the connection
+ends.
+
+**Emptying the room.** Flashing an image, the Actions route's included, leaves
+the pack in the room, unless an overlay gives the room's flash to the code
+(Then, as you want them: no receiver). `./scripts/build.sh --reset` builds
+`firmware/prospector_RESET.uf2`, the default image with
+`CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START=y`, which erases the room at every
+boot. Flash it, let the device boot once, and flash your usual image again.
+Without Docker, put that line into `config/prospector.conf` for one build of
+your config's CI. There are three reasons to do it:
+
+- The device goes to somebody else: the room keeps the last sprite and its name.
+- The embedded sprite is to play again: a pack in the room plays in its place.
+- The device does not start with the pack that is in the room.
+
+During the erase, about eight seconds, the screen is dark and the device has no
+USB port (computed from the time of one page; the erase at boot is not tried on
+hardware).
 
 There is no pairing and no encryption: anyone in range can connect, write the
-room and read the report (below), which gives the name of the sprite playing,
-where it came from, and the last transfer since boot with the pack's size;
-nothing else. A pack takes about a tenth of a second a KB from the first
-command to the picture, about half of it erasing flash and the
-rest transferring at 24 kB/s; a small pack shows within a second.
+room and read the report (below). The report gives the name of the sprite
+playing, where it came from, the last transfer since boot with the pack's size,
+and the reading connection's interval and supervision timeout; nothing else.
+Every transfer erases the room's first page, and flash wears with each erase, so
+the device refuses a ninth transfer within 24 hours (Then, as you want them: no
+receiver, has this limit and those on a connection's time).
+
+A pack takes about a tenth of a second a KB from the first command to the
+picture, about half of it erasing flash and the rest transferring at 24 kB/s; a
+small pack shows within a second.
 
 The protocol, for a sender (the sprite sender below is one), is the header
-of `src/ble_receiver.c`: a control
-characteristic takes BEGIN with the pack's length (the device erases the room
-and answers), COMMIT after every 4 KiB written to the data characteristic
-(the device writes the page to flash and answers), and END (the device checks
-the pack and shows it, and its report says how it went); the control
-characteristic's read is that report, with the name of the sprite playing.
+of `src/ble_receiver.c`. The control characteristic takes three commands, each
+written with a response (a write without one is ignored):
+
+- BEGIN with the pack's length: the device erases the room and answers.
+- COMMIT after every 4 KiB written to the data characteristic: the device writes
+  the page to flash and answers.
+- END: the device checks the pack and shows it, and its report says how it went.
+
+It refuses a BEGIN or a COMMIT whose erase or write to flash fails, and the
+transfer ends there. Reading the control characteristic gives the report.
+
 The device asks the central for a 15 ms connection interval itself, a second
-into the connection; a Mac applies it within another second, and a sender
-that waits for it (the report shows the interval) transfers at full speed.
+into the connection, and a Mac applies it within another second. A sender waits
+for it a few seconds at most (the report shows the interval). A central may
+decline it, and the device takes BEGIN at any interval: the transfer is only
+slower.
 
 ### The sprite pack
 
@@ -936,11 +1005,13 @@ view, into a sprite pack (`.spk`): the distinct pictures the GIF shows, packed
 and deflated against the first, with the order and delays, the name, a length
 and a CRC-32. It is what the player plays, embedded by the build from
 `CONFIG_BEACON_SPRITE_GIF` with no back view, and the unit a sender writes
-over BLE; [docs/sprite-pack.md](docs/sprite-pack.md) explains the format and
+over BLE. The docstring of `tools/sprite_pack.py` has the byte layout and the
+rules by which the tool and the device refuse a pack;
+[docs/sprite-pack.md](docs/sprite-pack.md) has the reasons for the format and
 what was measured. Standard library Python 3.9 or later:
 
 ```sh
-python3 tools/sprite_pack.py pack --name <text> -o <out.spk> <front.gif> [<back.gif>]
+python3 tools/sprite_pack.py pack [--name <text> | --name-stdin] -o <out.spk> <front.gif> [<back.gif>]
 python3 tools/sprite_pack.py check <pack.spk> <front.gif> [<back.gif>]   # every frame against the GIFs
 python3 tools/sprite_pack.py info <pack.spk>
 ```
@@ -981,24 +1052,29 @@ number names the GIF:
 
 ```sh
 cd tools/sprite-sender && ./package.sh          # SpriteSender.app, signed (its header)
-SpriteSender.app/Contents/MacOS/sprite-sender daily --config <sender.json> [--dry-run]
-SpriteSender.app/Contents/MacOS/sprite-sender send <pack.spk>   # one pack as it is
-SpriteSender.app/Contents/MacOS/sprite-sender report            # the device's report
+SpriteSender.app/Contents/MacOS/sprite-sender daily --config <sender.json> [--device <identifier>] [--dry-run]
+SpriteSender.app/Contents/MacOS/sprite-sender send <pack.spk> [--device <identifier>]   # one pack as it is
+SpriteSender.app/Contents/MacOS/sprite-sender report [--device <identifier>]            # the device's report, one line on stdout
+SpriteSender.app/Contents/MacOS/sprite-sender list                                      # the Prospector Dongles in range
 SpriteSender.app/Contents/MacOS/sprite-sender colours --config <sender.json> [--count N]
 ```
 
 `sender.json` holds absolute paths, or paths relative to itself:
-`{"front": "<dir>", "back": "<dir>", "state": "<file>", "range": "<first> ~ <last>", "names": "<csv>"}`
-(`back`, `range` and `names` optional). A GIF of the collection is a file of
-`front` named a positive integer as plain digits and `.gif`, exactly:
-`<number>-<form>.gif`, any other name and the subdirectories stay out. Its back
-view is the file of the same name in `back`; without one the pack holds the
-front only. `range` keeps only those numbers: `"1 ~ 649"` goes from the first
-to the 649th and back to the first, and `"100 ~"` runs from 100 to the last
-number there is. Give a range when `front` holds more than the set you want:
-without one every number is in the rotation, and in a directory of National
-Pokédex GIFs not every number is a species. A state outside the range continues
-at the next number in it, wrapping to the first.
+`{"front": "<dir>", "back": "<dir>", "state": "<file>", "range": "<first> ~ <last>", "names": "<csv>", "device": "<identifier>"}`.
+`front` and `state` are required. Any other key, a misspelled one of these
+included, is a config error (exit 2).
+
+A GIF of the collection is a file of `front` named a positive integer as plain
+digits and `.gif`, exactly: `<number>-<form>.gif`, any other name and the
+subdirectories stay out. A number with a leading zero stays out too, without a
+message: of a collection padded to three digits, `001.gif` to `099.gif` are
+never sent. A GIF's back view is the file of the same name in `back`; without
+one the pack holds the front only. `range` keeps only those numbers: `"1 ~ 649"`
+goes from the first to the 649th and back to the first, and `"100 ~"` runs from
+100 to the last number there is. Give a range when `front` holds more than the
+set you want: without one every number is in the rotation, and in a directory of
+National Pokédex GIFs not every number is a species. A state outside the range
+continues at the next number in it, wrapping to the first.
 
 The sprite name comes from `names`, PokeAPI's
 `pokemon_species_names.csv`, with the GIF's number as the species' National
@@ -1012,15 +1088,41 @@ space and `F` or `M`, a typographic apostrophe to `'`), and `--lang en` gives
 the English name alone (the Actions route's default, below). With nothing, and
 without the key, the name is the GIF's number. The log says which alphabet
 (`name: katakana from the name dictionary` or `name: ASCII`), never the name,
-its length or whether an ASCII name is the number; a CSV the config names but
-that cannot be read or does not have the columns is a config error (exit 2).
+its length or whether an ASCII name is the number.
 
-The state file holds the number of the GIF tried last, written before the
-transfer, so a GIF the device refuses costs one day; its directory is made
-when missing, and a state that is no number starts the rotation over. Exit 0
-when the device shows the pack, 1 when it does not (no device in range, a
-config or collection that cannot be read, a refused pack: the next day tries
-the next GIF), 2 for bad usage or config.
+The device that a run connects to is the one that `--device` names, else the
+`device` of `sender.json`, else the only one in range:
+
+- **Named**, the run connects as soon as it hears that device, and to no other.
+- **Not named**, it goes on listening for 30 seconds after the first Prospector
+  Dongle, and connects to that one unless it hears a second. When it does, it
+  exits 1 and writes to neither. This stop is not certain: a Mac hears only some
+  of the advertisements, and can miss the second one for all of the 30 seconds.
+  Only a named device is sure.
+
+Either way a run that hears no such device for 60 seconds exits 1.
+
+`list` prints the identifiers. It listens for 60 seconds, connects to none, and
+prints `<identifier> rssi=<dBm>` for each Prospector Dongle as it first hears it;
+it exits 1 when it hears none. An identifier is this Mac's own for the device,
+and another Mac has another. It was the same after the device was unplugged and
+plugged in again; a restart of the Mac, a new image on the device and a run with
+two devices in range are not tried.
+
+The state file holds the number of the GIF tried last; its directory is made
+when missing, and a state that is no number starts the rotation over. `daily`
+writes it before it packs and sends the GIF, so that a GIF the device refuses
+costs one day. The exit code of `daily` says how it ended:
+
+| Exit | What happened | The next `daily` |
+| --- | --- | --- |
+| 0 | The device shows the pack. | The next GIF. |
+| 1, before the state is written | The config, the collection or the names CSV cannot be read, no GIF is in the range, Bluetooth is not allowed, or the state cannot be written. | The same GIF. |
+| 1, after it | The GIF does not convert, Bluetooth is off, no device was heard, or not the named one, two were heard and none is named, the connection failed, or the device refused the transfer (the ninth in 24 hours, for one) or the pack. | The next GIF. |
+| 2 | Bad usage, a config error, or a names CSV that is not PokeAPI's. | The same GIF. |
+
+A run that fails before the transfer begins leaves the sprite that was playing.
+One that fails during it leaves the embedded sprite, or none.
 
 `colours` prints the colours of the GIF the state names, the sprite on
 the device after a `daily` that succeeded, and of its back view when the
@@ -1053,11 +1155,8 @@ of a run without a state. Lines still tell something of the GIF:
 So keep the sender's lines, the `colours` line among them, out of anything
 public.
 
-macOS asks once for Bluetooth; `package.sh` signs the app with a persistent
-self-signed identity when the login keychain has one (`chord-dev` by
-default, `SIGN_IDENTITY=<name>` for another; its header), so that the answer
-survives a rebuild, and without one it signs ad hoc, and macOS asks again
-after every build. A pack shows about a tenth of a second a KB after BEGIN.
+The Mac route, above, has the app's signing identity and its Bluetooth
+permission.
 
 ### A sprite image from GitHub Actions
 
@@ -1065,7 +1164,7 @@ Without a Mac or Docker, a sprite image comes out of a GitHub Actions run: the
 reusable workflow `.github/workflows/prospector-sprite.yml` of this repository
 fetches one GIF, the front view, and its name and builds
 `prospector-sprite.uf2` with them embedded, in the caller's run, where alone
-the picture exists (this repository's CI and release never carry one, and
+the picture exists (this repository's CI and release never fetch one, and
 never call it). Three steps, from the template repository
 [prospector-sprite-template](https://github.com/akira-toriyama/prospector-sprite-template):
 
@@ -1078,38 +1177,50 @@ never call it). Three steps, from the template repository
    `prospector-sprite.uf2` in it (The least, above, step 4). Another sprite
    is another run; the artifact stays for GitHub's 90 days.
 
-The inputs and their defaults are `tools/sprite_fetch.py`'s docstring. The
+The image is built from the commit of this repository that the workflow's `uses:`
+line names, the template's own pin included. Make it the commit that your
+keyboard's config pins, the module's `revision` (The least, step 1): with another
+version of the payload the `HP` stays grey.
+
+The workflow file's `inputs:` and `secrets:` describe every input. The
 number is the file `<number>.gif` of a directory of the sprites repository at a
 fixed commit, and the species row of PokeAPI's `pokemon_species_names.csv` at
-another, each fetched from raw.githubusercontent.com in one request; the
+another, each fetched from raw.githubusercontent.com in one request. The
 defaults are PokeAPI's two repositories at the commits this module was tried
-with, and another repository (a mirror, a fork, a private copy with the
-`sprites_token` secret) needs its commit given too. The name is the CSV's for
-the number: with `en` the English name, with `ja` the katakana name when the
-HP bar shows it, else the English one (The sprite sender, above, for the fold
-and the limits); the `name` input replaces it, and with none that fits, the
-number. The pictures are yours to fetch for your own device: nothing of them
-enters this repository, the template or any release.
+with (`DEFAULTS` in `tools/sprite_fetch.py`). Another repository (a mirror, a
+fork, a private copy with the `sprites_token` secret) needs its commit given too,
+as a full SHA: a branch, a tag or a short SHA fails the run, and so does a
+redirect, which could take the token to another host.
+
+The name is the CSV's for the number: with `en`, the default, the English name,
+with `ja` the katakana name when the HP bar shows it, else the English one (The
+sprite sender, above, for the fold and the limits). When neither fits, it is the
+number. The `name` input replaces all of that: 15 bytes of UTF-8 at most, all
+printable ASCII or all katakana, without a double quote, a backslash or `??`; any
+other fails the run. The pictures are yours to fetch for your own device: nothing
+of them enters this repository, the template or any release.
 
 The image is for a device that gets its sprites this way. It has no receiver
 (`CONFIG_BEACON_SPRITE_RECEIVE=n`): it neither advertises nor connects, so the
-sprite sender cannot reach it, the sprite room's pack is left alone and the
-embedded one plays, without a back view, and the pack may take the flash the
-receiver would (Limits, above: about 150 KB). Its screen never turns off
+sprite sender cannot reach it, the sprite room's pack is left alone (Swapping
+the sprite over BLE, above, says how to empty the room) and the embedded one
+plays, without a back view, and the pack may take the flash the receiver would
+(Limits, above: about 150 KB). Its screen never turns off
 (`CONFIG_BEACON_SCREEN_OFF_AFTER_S=0`), keyboard heard or not, so the sprite
 shows before the broadcaster is set up on the keyboard (The least, above). The
 `extra_conf` input appends Kconfig lines to its `prospector.conf`
-(`CONFIG_BEACON_SCREEN_OFF_AFTER_S=300` for the five minutes, say), and
-`extra_overlay` is its `prospector.overlay` (the panel's clock, or the sprite
-room's flash for a larger pack: Then, as you want them). The firmware is built
-from ZMK `main` and `zmkfirmware/zmk-build-arm:stable` as they are at the time
-of the run: the picture and its name are pinned by the inputs' commits, the
-rest moves with ZMK.
+(`CONFIG_BEACON_SCREEN_OFF_AFTER_S=300` for the five minutes, say); a line that
+does not take fails the run, which names its symbol. `extra_overlay` is its
+`prospector.overlay` (the panel's clock, or the sprite room's flash for a larger
+pack: Then, as you want them). The firmware is built from ZMK `main` and
+`zmkfirmware/zmk-build-arm:stable` as they are at the time of the run: the
+picture and its name are pinned by the inputs' commits, the rest moves with ZMK.
 
 A private config repository of your own calls the same workflow from a job
 of its own, the workflow pinned by a commit of this repository (in a public
 one anyone can download the run's artifact, which holds the picture: step
-1 above):
+1 above). The commented lines are for GIFs from a private repository, with a
+token from the calling repository's secrets, and for an overlay:
 
 ```yaml
 on:
@@ -1123,6 +1234,12 @@ jobs:
     uses: akira-toriyama/zmk-vfx-beacon/.github/workflows/prospector-sprite.yml@<commit sha>
     with:
       number: ${{ inputs.number }}
+      # sprites_repo: <owner>/<repo>
+      # sprites_ref: <full commit sha>
+      # sprites_dir: <path in it>
+      # extra_overlay: "&st7789v { mipi-max-frequency = <16000000>; };"
+    # secrets:
+    #   sprites_token: ${{ secrets.SPRITES_TOKEN }}
 ```
 
 It builds with this repository's own manifest, never the caller's: the
@@ -1131,8 +1248,8 @@ whose settings require every action to be pinned by SHA may refuse the tag
 references inside the reusable (`actions/checkout@v7`); untried.
 
 A GIF that does not fit fails the run in one of three places, the log naming
-sizes and never the picture: CMake (`the GIF does not convert to a sprite
-pack`, or `needs about N bytes of the LVGL pool`), the compiler (`static
+sizes and never the picture: CMake (`do not convert to a sprite pack`, or
+`needs about N bytes of the LVGL pool`), the compiler (`static
 assertion failed: "CONFIG_BEACON_SPRITE_GIF is wider than the sprite box`, or
 taller) or the linker (``region `FLASH' overflowed``; Limits, above).
 
@@ -1171,17 +1288,26 @@ are plain C that also compiles on the host, where `scripts/harness/` tests them.
 ./scripts/build.sh prospector   # one
 ./scripts/build.sh --logging    # firmware/prospector-logging.uf2: the log on the serial port
 ./scripts/build.sh --sprite ~/a.gif --sprite-name "A"  # firmware/prospector-sprite.uf2 (local only)
+./scripts/build.sh --sprite-conf <dir>/sprite.conf     # the same, from what tools/sprite_fetch.py wrote
+./scripts/build.sh --reset      # firmware/prospector_RESET.uf2: empties the sprite room (Swapping the sprite over BLE)
 ./scripts/build.sh prospector --kconfig CONFIG_LV_USE_SYSMON=y --kconfig CONFIG_LV_USE_PERF_MONITOR=y --tag perf  # firmware/prospector-kconfig-perf.uf2
 ./scripts/build.sh --update     # refresh zmk@main and its modules first
 ./scripts/build.sh --help       # every option
 ```
 
-Docker is required (`zmkfirmware/zmk-build-arm:stable`). The west workspace
-lives in `~/.cache/zmk-vfx-beacon`; the first run downloads ZMK and its modules.
-Each run ends with the images' sha256, flash and RAM use, and the revisions
-they were built from. `--logging` and `--sprite` build the `prospector`
-shield only: without a target the run takes build.yaml's `prospector`, and a
-run that names another target stops.
+The compile runs in Docker (`zmkfirmware/zmk-build-arm:stable`). The script runs
+on the host and needs bash, rsync, shasum and flock there (on macOS, the
+system's lockf in flock's place). Each run ends with the images' sha256, flash and RAM use, and the revisions
+they were built from. `--logging`, `--reset`, `--sprite` and `--sprite-conf`
+build the `prospector` shield only: without a target the run takes build.yaml's
+`prospector`, and a run that names another target stops.
+
+The west workspace lives in `~/.cache/zmk-vfx-beacon`. The first run downloads
+ZMK and its modules into it, and a later one updates them by itself only when
+`config/west.yml` has changed or the last update did not finish. Every clone
+shares the workspace, one run at a time: a second one exits 1. For runs side by
+side, give each a workspace of its own: `ZMK_WS=<dir>`, an absolute path outside
+the repository. `--clean` deletes what the script made in it.
 
 The images are build checks as much as firmware: `prospector.uf2`, the
 Prospector Dongle's image and the one the release attaches; `corne_left.uf2`,
@@ -1194,15 +1320,16 @@ built so that a change which breaks the broadcaster on stock ZMK fails here,
 never attached to a release, never run on hardware.
 
 Every build, a local one too, stops when a `CONFIG_` line of
-`config/<shield>.conf` did not take: Zephyr only warns about such a line, and the
-image would be without it. A build with no option that adds Kconfig lines checks
-the shield's own conf and defaults the same way.
+`config/<shield>.conf` or of `--kconfig` did not take: Zephyr only warns about
+such a line, and the image would be without it. A build with no option that adds
+Kconfig lines checks the shield's own conf and defaults the same way.
 
 CI builds every `build.yaml` target against ZMK `main` as it is at the time of
 the run, nothing patched: on pull requests, on pushes to `main`, and once a
 week, so that a ZMK change that breaks a target shows here without a push. The
 summary of each build job names the ZMK commit and the `zmk-vfx-beacon` commit
-that it built (The least, step 1).
+that it built (The least, step 1). It also builds the Actions route's image, with
+a made-up GIF, and does not upload it.
 
 While a commit since the last release tag moves the version, every push to
 `main` refreshes one rolling draft release with `prospector.uf2` attached, and
@@ -1243,4 +1370,8 @@ initialization derive from
 [carrefinho's Prospector](https://github.com/carrefinho/prospector-zmk-module).
 The katakana font (`src/font_pkmn.c`, generated by `tools/pkmn_font.py`) is
 PKMN Strict from [nue-of-k/pkmn](https://github.com/nue-of-k/pkmn) (MIT,
-Copyright (c) 2009-2015 Nue); the file carries its notice.
+Copyright (c) 2009-2015 Nue); the file carries its notice. The inflater
+(`src/inflate.c`) is an altered version of puff 2.3 from
+[zlib](https://github.com/madler/zlib)'s `contrib/puff` (zlib license,
+Copyright (C) 2002-2013 Mark Adler); the file carries its notice and says what
+is altered.
