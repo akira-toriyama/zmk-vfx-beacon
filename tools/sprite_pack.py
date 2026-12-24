@@ -6,7 +6,7 @@
   sprite_pack.py info <pack.spk>
 
 `pack` writes the file and prints one line per animation
-(`animation N: WxH bpp B colours C pictures P frames F bytes N`) and the total;
+(`animation I: WxH bpp B colours C pictures P frames F bytes N`) and the total;
 no line it prints holds the GIF's path or the sprite's name, but its sizes can
 point to a GIF of a public collection: keep its output out of anything public.
 Each animation's canvas is the GIF's cut to the box its pictures ink, together
@@ -22,8 +22,8 @@ decomposed, and the font has no combining marks). `check` opens the file by the
 Prospector Dongle's rules (below) and compares every frame's pixels and
 delay with the GIFs; `info` opens it alike and prints the header's sizes and
 the name's alphabet, never its length (name_kind). Exit 0, 1 on a
-mismatch, 2 on bad input, a file that breaks a rule included. Standard library
-only, Python 3.9.
+mismatch, 2 on bad input, a file that breaks a rule included, or on a file it
+cannot read or write. Standard library only, Python 3.9.
 
 The format (docs/sprite-pack.md says why), little-endian, all offsets from the
 start of the file:
@@ -87,12 +87,16 @@ DELAY_MIN = 2  # in 10 ms; src/sprite_pack.h: SPRITE_PACK_DELAY_MIN
 NAME_BYTES = 15
 # The two alphabets a name is written in, each the whole set of one of the HP
 # bar's fonts (src/hp_bar.c): printable ASCII, LVGL's unscii 16, or katakana,
-# the pkmn font that tools/pkmn_font.py generates from these ranges: the
-# Katakana block as far as pkmn draws it, the gender signs, the fullwidth
-# digits with the colon, and the fullwidth capitals (pkmn's other fullwidth
-# forms are empty or the games' special tiles, 2026-10-26). Fixed by block,
-# never cut to a name: the font is public and a name names the subject. A
-# name mixing the two has no font that shows all of it.
+# the pkmn font: the Katakana block as far as pkmn draws it, the gender signs,
+# the fullwidth digits with the colon, and the fullwidth capitals (pkmn's other
+# fullwidth forms are empty or the games' special tiles). Fixed by block, never
+# cut to a name: the font is public and a name names the subject. A name mixing
+# the two has no font that shows all of it.
+# Two files copy the ranges and change with them: src/font_pkmn.h, which
+# tools/pkmn_font.py writes with the font's glyphs (run it again), and the
+# sprite sender's SpriteName.swift (test_sprite_pack.py compares it). Two texts
+# name them in words: check_name's message and Kconfig's help for
+# BEACON_SPRITE_NAME.
 KATAKANA_RANGES = ((0x2640, 0x2640), (0x2642, 0x2642), (0x30A1, 0x30FC), (0xFF10, 0xFF1A),
                    (0xFF21, 0xFF3A))
 
@@ -105,6 +109,11 @@ def play_delay(delay):
 
 class PackError(ValueError):
     pass
+
+
+def counted(n, noun, plural=None):
+    """n and the noun, in the plural (noun + "s" unless given) when n is not 1."""
+    return "%d %s" % (n, noun if n == 1 else plural or noun + "s")
 
 
 def pack_rows(pic, width, height, bpp):
@@ -148,7 +157,7 @@ def inflate(data, size, zdict=None):
     except zlib.error:
         raise PackError("its stream is malformed")
     if len(out) != size or not d.eof:
-        raise PackError("its stream does not decode to %d bytes" % size)
+        raise PackError("its stream does not decode to %s" % counted(size, "byte"))
     return out
 
 
@@ -359,7 +368,7 @@ def check(data, gifs):
     bad = []
     anims = unpack(data)
     if len(anims) != len(gifs):
-        return ["%d animations for %d GIFs" % (len(anims), len(gifs))]
+        return ["%s for %s" % (counted(len(anims), "animation"), counted(len(gifs), "GIF"))]
     for a, (mine, g) in enumerate(zip(anims, gifs)):
         ref = crop(gifpics.animation(g))
         if (mine.width, mine.height) != (ref.width, ref.height):
@@ -368,7 +377,7 @@ def check(data, gifs):
         if mine.palette != ref.palette:
             bad.append("animation %d: the palette differs" % a)
         if len(mine.order) != len(ref.order):
-            bad.append("animation %d: %d frames, the GIF %d" % (a, len(mine.order), len(ref.order)))
+            bad.append("animation %d: %s, the GIF %d" % (a, counted(len(mine.order), "frame"), len(ref.order)))
             continue
         for i, ((p1, d1), (p2, d2)) in enumerate(zip(mine.order, ref.order)):
             if mine.pictures[p1] != ref.pictures[p2]:
@@ -384,6 +393,14 @@ def _read(path):
             return f.read()
     except OSError as e:
         raise PackError("cannot read a file: %s" % (e.strerror or "error"))
+
+
+def _write(path, data):
+    try:
+        with open(path, "wb") as f:
+            f.write(data)
+    except OSError as e:
+        raise PackError("cannot write the pack: %s" % (e.strerror or "error"))
 
 
 def _name_on_stdin():
@@ -416,11 +433,10 @@ def main(argv):
             if name_on_stdin:
                 name = _name_on_stdin()
             data, infos = pack([_read(p) for p in args[2:]], name)
+            _write(args[1], data)
         except (gifpics.GifError, PackError) as e:
             print("sprite_pack: %s" % e, file=sys.stderr)
             return 2
-        with open(args[1], "wb") as f:
-            f.write(data)
         for i, info in enumerate(infos):
             print("animation %d: %dx%d bpp %d colours %d pictures %d frames %d bytes %d" % (
                 i, info["width"], info["height"], info["bpp"], info["colours"],
@@ -435,7 +451,7 @@ def main(argv):
             return 2
         for line in bad:
             print(line)
-        print("check: %s" % ("ok" if not bad else "%d mismatches" % len(bad)))
+        print("check: %s" % (counted(len(bad), "mismatch", "mismatches") if bad else "ok"))
         return 1 if bad else 0
     if len(argv) == 2 and argv[0] == "info":
         try:
@@ -445,7 +461,7 @@ def main(argv):
         except PackError as e:
             print("sprite_pack: %s" % e, file=sys.stderr)
             return 2
-        print("%d animations, %d bytes, %s" % (n, total, name_kind(name)))
+        print("%s, %d bytes, %s" % (counted(n, "animation"), total, name_kind(name)))
         for i, a in enumerate(anims):
             print("animation %d: %dx%d colours %d pictures %d frames %d" % (
                 i, a.width, a.height, len(a.palette), len(a.pictures), len(a.order)))

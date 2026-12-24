@@ -3,6 +3,7 @@ file enters the repository): python3 -m unittest discover tools."""
 import contextlib
 import io
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -263,13 +264,20 @@ class SpritePackTest(unittest.TestCase):
             sprite_pack.pack([blank])
 
     def test_picture_zero_is_the_whole_canvas(self):
-        data, _ = sprite_pack.pack([self.walking(7, 5, 6, 4)])
+        walking = self.walking(7, 5, 6, 4)
+        data, _ = sprite_pack.pack([walking])
         base, = struct.unpack_from("<I", data, sprite_pack.HEADER)
-        W, H, bpp, ncol, npic = struct.unpack_from("<HHBBH", data, base)
-        tables = base + 16 + 3 * ncol + (-(3 * ncol) % 4)
-        off, length, y0, rows = struct.unpack_from("<IHBB", data, tables)
+        W, H, bpp, ncol, npic, nfr, stride = struct.unpack_from("<HHBBHHH", data, base)
+        entries = base + 16 + 3 * ncol + -(3 * ncol) % 4
+        off, length, y0, rows = struct.unpack_from("<IHBB", data, entries)
         self.assertEqual((y0, rows), (0, H))
-        self.assertEqual(off, data.index(data[off:off + length]))
+        # Its stream lies between the tables and the end of the file, and
+        # inflates without a dictionary.
+        self.assertGreaterEqual(off, entries + 8 * npic + 4 * nfr)
+        self.assertLessEqual(off + length, len(data))
+        packed = sprite_pack.inflate(data[off:off + length], H * stride)
+        self.assertEqual(sprite_pack.unpack_rows(packed, W, H, bpp),
+                         sprite_pack.crop(gifpics.animation(walking)).pictures[0])
 
     def test_corruption_is_seen(self):
         data, _ = sprite_pack.pack([self.walking(9, 9, 7, 5)], "X")
@@ -374,8 +382,32 @@ class SpritePackTest(unittest.TestCase):
         a = self.walking(6, 6, 5, 3)
         b = self.walking(6, 6, 5, 4)
         data, _ = sprite_pack.pack([a])
-        self.assertTrue(sprite_pack.check(data, [b]))
-        self.assertTrue(sprite_pack.check(data, [a, a]))
+        self.assertEqual(sprite_pack.check(data, [b]), ["animation 0: 3 frames, the GIF 4"])
+        self.assertEqual(sprite_pack.check(data, [a, a]), ["1 animation for 2 GIFs"])
+        both, _ = sprite_pack.pack([a, b])
+        self.assertEqual(sprite_pack.check(both, [a]), ["2 animations for 1 GIF"])
+        one, _ = sprite_pack.pack([self.walking(6, 6, 5, 1)])
+        self.assertEqual(sprite_pack.check(one, [a]), ["animation 0: 1 frame, the GIF 3"])
+
+    def test_check_prints_the_mismatches_and_their_count(self):
+        gifs = [self.walking(6, 6, 5, frames) for frames in (3, 4, 2)]
+        with tempfile.TemporaryDirectory() as d:
+            paths = [os.path.join(d, "%d.gif" % i) for i in range(len(gifs))]
+            for path, gif in zip(paths, gifs):
+                with open(path, "wb") as f:
+                    f.write(gif)
+            pack = os.path.join(d, "w.spk")
+            with open(pack, "wb") as f:
+                f.write(sprite_pack.pack(gifs[:2])[0])
+            for args, code, printed in (
+                    (paths[:2], 0, "check: ok\n"),
+                    ([paths[0], paths[2]], 1, "animation 1: 4 frames, the GIF 2\ncheck: 1 mismatch\n"),
+                    ([paths[1], paths[0]], 1, "animation 0: 3 frames, the GIF 4\n"
+                                              "animation 1: 4 frames, the GIF 3\ncheck: 2 mismatches\n")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(sprite_pack.main(["check", pack] + args), code)
+                self.assertEqual(out.getvalue(), printed)
 
     def test_name_rules(self):
         walking = self.walking(2, 2, 3, 1)
@@ -403,6 +435,15 @@ class SpritePackTest(unittest.TestCase):
         self.assertEqual(sprite_pack.name_kind(b"\xffA".decode("utf-8", "surrogateescape")),
                          "a name the HP bar cannot show")
 
+    def test_the_sprite_sender_has_the_same_katakana_ranges(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite-sender", "Sources",
+                            "SpriteSenderCore", "SpriteName.swift")
+        with open(path, encoding="utf-8") as f:
+            literal = re.search(r"katakanaRanges: \[ClosedRange<UInt32>\] = \[(.*?)\]", f.read(), re.S).group(1)
+        ranges = [tuple(int(end, 16) for end in item.split("..."))
+                  for item in re.split(r"[,\s]+", literal) if item]
+        self.assertEqual(ranges, list(sprite_pack.KATAKANA_RANGES))
+
     def test_name_kind_says_the_alphabet_only(self):
         self.assertEqual(sprite_pack.name_kind(""), "no name")
         self.assertEqual(sprite_pack.name_kind("A" * 15), "an ASCII name")
@@ -422,7 +463,7 @@ class SpritePackTest(unittest.TestCase):
                     f.write(data)
                 r = subprocess.run([sys.executable, script, "info", path], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertEqual(r.stdout, "1 animations, %d bytes, %s\n"
+                self.assertEqual(r.stdout, "1 animation, %d bytes, %s\n"
                                  "animation 0: 2x2 colours 2 pictures 1 frames 1\n" % (len(data), kind))
 
     def test_name_on_stdin(self):
@@ -449,6 +490,8 @@ class SpritePackTest(unittest.TestCase):
                 self.assertTrue(r.stderr.startswith(b"sprite_pack: "), r.stderr)
             for args in (["pack", "--name", "X", "-o", out, os.path.join(d, "none.gif")],
                          ["pack", "--name", "X", "-o", out, d],
+                         ["pack", "--name", "X", "-o", d, gif_path],
+                         ["pack", "--name", "X", "-o", os.path.join(d, "none", "w.spk"), gif_path],
                          ["check", os.path.join(d, "none.spk"), gif_path],
                          ["info", os.path.join(d, "none.spk")]):
                 r = subprocess.run([sys.executable, script] + args, capture_output=True)

@@ -186,10 +186,6 @@ final class SpriteNameTests: XCTestCase {
         XCTAssertEqual("\(SpriteName.Source.katakana)", "katakana from the name dictionary")
         XCTAssertEqual("\(SpriteName.Source.ascii)", "ASCII")
     }
-
-    func testKatakanaRangesMatchSpritePack() {
-        XCTAssertEqual(SpriteName.katakanaRanges.reduce(0) { $0 + $1.count }, 131, "sprite_pack.KATAKANA_RANGES: 2 + 92 + 11 + 26")
-    }
 }
 
 final class ReportTests: XCTestCase {
