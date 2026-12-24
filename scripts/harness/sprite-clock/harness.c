@@ -358,12 +358,6 @@ static void screen_off(void) {
     set_dark(1000, false);
     SHOWS(1300, 0, 0, 0, {140, 0, 1}, {1130, 0, 2}, {1260, 0, 3});
 
-    begin("dark: a delay of 0, which the converter never writes, 256 frames a tick");
-    ANIMATION({0, 0}, {1, 0}, {2, 0});
-    set_dark(5, true);
-    set_dark(35, false);
-    SHOWS(50, 0, 0, 0, {40, 0, 1}, {50, 0, 2});
-
     begin("dark: a press is queued, and steps when the light is back in time");
     add_distinct(12, 10);
     set_dark(50, true);

@@ -6,7 +6,8 @@ flash: embedded at build time, or received over BLE into the sprite room and
 swapped without a reboot (`src/sprite.c` plays either, `src/ble_receiver.c`
 receives). `tools/sprite_pack.py` writes one from a GIF (and a second GIF for
 the back view), checks one against its GIFs, and prints one's sizes; its
-docstring is the byte layout. This page is the why.
+docstring is the byte layout and the rules by which the device and the tool
+open a pack or refuse it. This page is the why.
 
 ## Why not the GIF itself
 
@@ -28,10 +29,10 @@ changes over the air:
 
 ## What a pack stores
 
-- One or two animations, front first; a name of up to 15 bytes of UTF-8,
-  all printable ASCII or all katakana (`sprite_pack.py`'s `KATAKANA_RANGES`:
-  the HP bar shows the one in unscii 16 and the other in the pkmn font, and
-  has no font for a mixture); the total length and a CRC-32, so a
+- One or two animations, front first (a pack with more is refused); a name of up
+  to 15 bytes of UTF-8, all printable ASCII or all katakana (`sprite_pack.py`'s
+  `KATAKANA_RANGES`: the HP bar shows the one in unscii 16 and the other in the
+  pkmn font, and has no font for a mixture); the total length and a CRC-32, so a
   receiver can tell a whole, intact file from a cut or corrupted one before
   opening it.
 - Per animation: the canvas size, a palette of up to 255 RGB colours, the
@@ -52,9 +53,11 @@ changes over the air:
   buffer of stride x height bytes. The device keeps the canvas and the
   dictionary: 2 x stride x height bytes, 46,920 for a sprite that fills the
   276x170 box at 4 bits a pixel.
-- A frame's delay is in 10 ms units as the device plays it: the converter
-  turns 0 and 1 into 10 (100 ms), as browsers do, so the player applies no
-  rule of its own.
+- A frame's delay, in 10 ms units, is the one a browser plays, 20 ms or more
+  (a GIF's 0 and 10 ms play as 100 ms): the device refuses a pack with a
+  shorter one, and plays at `SPRITE_CLOCK_SPEED_PCT` of that tempo
+  (`src/sprite_clock.h`). While keys are typed the sprite steps with the
+  presses, not by the delays.
 
 ## Why deflate with a dictionary
 
@@ -73,8 +76,13 @@ pays because a match then covers twice the pixels. A better dictionary than
 picture 0 (the best of five candidates, or of all pictures) would save another
 2-4%, not worth a rule. zlib does the encoding, so the converter is standard
 library only and runs on macOS's `/usr/bin/python3` (3.9) and in the ZMK build
-image; the device's inflater (`src/sprite_pack.c`) is about 400 lines and checks every write against the band, so erased or
-foreign flash decodes to an error.
+image.
+
+The device's inflater (`src/inflate.c`) is an altered copy of puff, the small
+one in zlib's contrib. It checks every write against the band, so a malformed
+stream ends in an error or in wrong pixels, never past the canvas. That check
+does not tell a pack from erased or foreign flash: the CRC-32 does, which the
+receiver compares before it hands the sprite room to the player.
 
 ## Correctness
 
@@ -82,10 +90,12 @@ foreign flash decodes to an error.
   interlace, local colour tables, clipping, cut files) and was compared frame
   by frame with Pillow 12.3 on the 1,298 GIFs: every pixel and every delay
   matched.
-- `sprite_pack.py check` unpacks a file exactly as the device decodes it and
-  compares every frame with the GIFs; the same 1,298 round-tripped with no
-  mismatch, and the device's C inflater decoded all of them to the same bytes
-  on the host.
+- `sprite_pack.py check` opens a file by the device's rules and compares every
+  frame with the GIFs; the same 1,298 round-tripped with no mismatch, and the
+  device's C inflater decoded all of them to the same bytes on the host.
+- `scripts/harness/run.sh` compiles the device's reader for the computer it runs
+  on and gives it and `sprite_pack.py` the same packs, whole ones and ones that
+  break a rule each: both must read the same or both refuse. CI runs it.
 - `tools/test_sprite_pack.py` covers the same rules on GIFs it writes itself
   (`python3 -m unittest discover tools`); the GIFs above are personal files
   and never enter the repository or CI.

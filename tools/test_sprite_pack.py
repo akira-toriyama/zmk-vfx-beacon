@@ -1,5 +1,7 @@
 """Tests of gifpics.py and sprite_pack.py on GIFs written here (no personal
 file enters the repository): python3 -m unittest discover tools."""
+import contextlib
+import io
 import os
 import struct
 import subprocess
@@ -276,8 +278,97 @@ class SpritePackTest(unittest.TestCase):
             bad[pos] ^= 1
             with self.assertRaises(sprite_pack.PackError):
                 sprite_pack.unpack(bytes(bad))
-        with self.assertRaises(sprite_pack.PackError):
-            sprite_pack.unpack(data[:-1])
+        for length in range(len(data)):
+            with self.assertRaises(sprite_pack.PackError):
+                sprite_pack.unpack(data[:length])
+
+    @staticmethod
+    def poke(data, at, fmt, *values):
+        """data with the fields at offset `at` replaced and the CRC-32 made right."""
+        new = struct.pack("<" + fmt, *values)
+        data = data[:at] + new + data[at + len(new):]
+        return data[:12] + struct.pack("<I", zlib.crc32(data[16:])) + data[16:]
+
+    def test_a_pack_that_breaks_a_rule_is_refused(self):
+        # The device's rules too: scripts/harness/sprite-pack compares the two.
+        data, (info,) = sprite_pack.pack([self.walking(9, 8, 6, 4)], "X")
+        base = sprite_pack.HEADER + 4
+        W, H, npic, nfr = info["width"], info["height"], info["pictures"], info["frames"]
+        entry = base + 16 + 3 * info["colours"] + -3 * info["colours"] % 4
+        last = entry + 8 * (npic - 1)
+        frame = entry + 8 * npic
+        tables_end = frame + 4 * nfr
+        self.assertEqual(struct.unpack_from("<I", data, entry), (tables_end,))
+        for name, at, fmt, values in (
+                ("no animation", 4, "H", [0]),
+                ("three animations", 4, "H", [3]),
+                ("an offset that is no multiple of 4", 32, "I", [base + 2]),
+                ("an offset past the end", 32, "I", [len(data) - 12]),
+                ("no width", base, "H", [0]),
+                ("a width beyond the stride", base, "H", [W + 2]),
+                ("no height", base + 2, "H", [0]),
+                ("256 rows", base + 2, "H", [256]),
+                ("2 bits a pixel", base + 4, "B", [2]),
+                ("no colour", base + 5, "B", [0]),
+                ("16 colours in 4 bits", base + 5, "B", [16]),
+                ("no picture", base + 6, "H", [0]),
+                ("pictures past the end", base + 6, "H", [65535]),
+                ("no frame", base + 8, "H", [0]),
+                ("frames past the end", base + 8, "H", [65535]),
+                ("a stride of a byte more", base + 10, "H", [info["stride"] + 1]),
+                ("a stream in the tables", entry, "I", [tables_end - 1]),
+                ("a stream past the end", last, "I", [len(data) + 1]),
+                ("a stream that runs past the end", last + 4, "H", [65535]),
+                ("a stream cut short", last + 4, "H", [1]),
+                ("picture 0 without its last row", entry + 7, "B", [H - 1]),
+                ("rows past the canvas", last + 6, "B", [H]),
+                ("a stream that is no deflate", tables_end, "B", [0xFF]),
+                ("a frame of no picture", frame, "H", [npic]),
+                ("a delay of 0", frame + 2, "H", [0]),
+                ("a delay of 1", frame + 2, "H", [1])):
+            with self.subTest(name), self.assertRaises(sprite_pack.PackError):
+                sprite_pack.unpack(self.poke(data, at, fmt, *values))
+        two = self.poke(data, frame + 2, "H", 2)
+        self.assertEqual(sprite_pack.unpack(two)[0].order[0], (0, 2))
+
+    def test_any_changed_byte_is_read_or_refused(self):
+        data, _ = sprite_pack.pack([self.walking(9, 8, 6, 4), self.walking(5, 4, 20, 2)], "X")
+        for at in range(16, len(data)):
+            for bits in (0x01, 0x80, 0xFF):
+                try:
+                    sprite_pack.unpack(self.poke(data, at, "B", data[at] ^ bits))
+                except sprite_pack.PackError:
+                    pass
+
+    def test_inflate_takes_a_whole_stream_of_its_size(self):
+        stream = sprite_pack.deflate(b"abcdef")
+        self.assertEqual(sprite_pack.inflate(stream, 6), b"abcdef")
+        self.assertEqual(sprite_pack.inflate(stream + b"\0", 6), b"abcdef")
+        self.assertEqual(sprite_pack.inflate(sprite_pack.deflate(b""), 0), b"")
+        open_end = zlib.compressobj(9, zlib.DEFLATED, -15)
+        open_end = open_end.compress(b"abcdef") + open_end.flush(zlib.Z_SYNC_FLUSH)
+        for bad, size in ((stream, 5), (stream, 7), (stream, 0), (stream[:-1], 6), (b"", 0),
+                          (open_end, 6), (b"\xff", 6)):
+            with self.subTest(stream=bad, size=size), self.assertRaises(sprite_pack.PackError):
+                sprite_pack.inflate(bad, size)
+
+    def test_check_and_info_refuse_a_broken_pack(self):
+        # Exit 2 with one line, where a traceback would be exit 1, a mismatch's.
+        gif = self.walking(6, 6, 5, 3)
+        data, _ = sprite_pack.pack([gif])
+        with tempfile.TemporaryDirectory() as d:
+            gif_path, path = os.path.join(d, "w.gif"), os.path.join(d, "w.spk")
+            with open(gif_path, "wb") as f:
+                f.write(gif)
+            for bad in (b"", data[:20], self.poke(data, 36, "H", 0), self.poke(data, 42, "H", 65535)):
+                with open(path, "wb") as f:
+                    f.write(bad)
+                for args in (["check", path, gif_path], ["info", path]):
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = sprite_pack.main(args)
+                    self.assertEqual((code, out.getvalue()), (2, ""), err.getvalue())
+                    self.assertRegex(err.getvalue(), r"\Asprite_pack: [^\n]+\n\Z")
 
     def test_check_reports_a_different_gif(self):
         a = self.walking(6, 6, 5, 3)
@@ -299,12 +390,18 @@ class SpritePackTest(unittest.TestCase):
             data, _ = sprite_pack.pack([walking], name)
             self.assertEqual(sprite_pack.header(data)[2], name)
             self.assertEqual(data[16:32], name.encode("utf-8").ljust(16, b"\0"))
-        # A name field that is not UTF-8 is a bad pack, not a crash.
-        data, _ = sprite_pack.pack([walking], "A")
-        rest = b"\xff" + data[17:]
-        bad = data[:12] + struct.pack("<I", zlib.crc32(rest)) + rest
-        with self.assertRaises(sprite_pack.PackError):
-            sprite_pack.header(bad)
+
+    def test_a_name_no_rule_allows_is_read_as_the_device_reads_it(self):
+        # The device plays such a pack and leaves its name row empty.
+        data, _ = sprite_pack.pack([self.walking(2, 2, 3, 1)], "A")
+        for field, name in ((b"A" * 16, b"A" * 15), (b"\xffA", b"\xffA"),
+                            ("テストテスト".encode("utf-8")[:16], "テストテス".encode("utf-8"))):
+            bad = self.poke(data, 16, "16s", field)
+            read = sprite_pack.header(bad)[2]
+            self.assertEqual(read.encode("utf-8", "surrogateescape"), name)
+            self.assertEqual(len(sprite_pack.unpack(bad)), 1)
+        self.assertEqual(sprite_pack.name_kind(b"\xffA".decode("utf-8", "surrogateescape")),
+                         "a name the HP bar cannot show")
 
     def test_name_kind_says_the_alphabet_only(self):
         self.assertEqual(sprite_pack.name_kind(""), "no name")

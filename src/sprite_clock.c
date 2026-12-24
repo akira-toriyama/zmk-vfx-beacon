@@ -149,13 +149,13 @@ struct sprite_clock_moves sprite_clock_tick(struct sprite_clock *clock,
      * presses that arrived and went stale between two ticks. */
     clock->frames_due = !typing ? 0 : owed < FRAMES_QUEUE_MAX ? owed : FRAMES_QUEUE_MAX;
     moves.dropped = owed - clock->frames_due;
+    /* The tempo stands still: the shown frame counts from now, so it is not over
+     * at this tick, as no delay is 0 (SPRITE_PACK_DELAY_MIN). */
     if (typing || now->dark) {
         clock->frame_at = now_sub;
     }
     if (!typing) {
-        /* While dark only a delay of 0 is over, which sprite_pack.py never
-         * writes: the frame moves on, the canvas stays. */
-        moves.show = play(clock, anim, now_sub) && !now->dark;
+        moves.show = play(clock, anim, now_sub);
     } else if (!now->render_pending && !now->dark) {
         moves.stepped = step_queue(clock, anim, now->canvas);
         moves.show = moves.stepped > 0;
