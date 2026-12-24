@@ -9,8 +9,9 @@
 #   SIGN_IDENTITY=<name> ./package.sh # another signing identity
 #
 # macOS gives the Bluetooth permission to the process it holds responsible for
-# the run, and keys it to that process's signing identity and bundle id:
-#   - launchd runs the app's executable itself: the app;
+# the run:
+#   - launchd runs the app's executable itself: the app, known by its signing
+#     identity and bundle id;
 #   - launchd runs a script that starts the app: the script's shell (seen with
 #     bash, not tried with /bin/sh);
 #   - a terminal or an editor starts it: the terminal or the editor.
