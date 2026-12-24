@@ -55,7 +55,7 @@ for f in build.yaml config/west.yml config/corne_left.conf \
   src/sprite.c src/sprite.h \
   tools/sprite_pack.py tools/gifpics.py tools/test_sprite_pack.py tools/beacon_port.py \
   tools/sprite-sender/Package.swift tools/sprite-sender/Sources/SpriteSender/Main.swift \
-  scripts/zmk-west.sh scripts/build-scope.sh scripts/build.sh \
+  scripts/zmk-west.sh scripts/image_diff.py scripts/build-scope.sh scripts/build.sh \
   scripts/harness/run.sh scripts/harness/key-state/harness.c \
   scripts/ble-sim/run.sh scripts/ble-sim/observer/main.c \
   .github/workflows/build.yml .github/workflows/zmk-build.yml \
@@ -175,6 +175,7 @@ pr "the rule itself builds" true "scripts/build-scope.sh $reads" scripts/build-s
 pr "the rule's table test skips" false "$none" tests/build-scope.test.sh
 pr "another file under tests/ builds" true "tests/other.sh $unlisted" tests/other.sh
 pr "zmk-west.sh builds" true "scripts/zmk-west.sh $reads" scripts/zmk-west.sh
+pr "image_diff.py builds" true "scripts/image_diff.py $reads" scripts/image_diff.py
 pr "the local build, the harness and the BLE simulation skip" false "$none" scripts/build.sh \
   scripts/harness/run.sh scripts/harness/key-state/harness.c scripts/ble-sim/run.sh scripts/ble-sim/observer/main.c
 pr "a new file of the harness skips" false "$none" scripts/harness/new/harness.c

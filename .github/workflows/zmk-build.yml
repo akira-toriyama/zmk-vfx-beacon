@@ -92,6 +92,9 @@ jobs:
       - uses: actions/checkout@v7
         if: needs.matrix.outputs.build != 'false'
         with:
+          # A pull request's merge commit and both its parents: the first is
+          # the base that the last step builds.
+          fetch-depth: 2
           # Build-only: west and the build write locally, never push.
           persist-credentials: false
 
@@ -184,3 +187,55 @@ jobs:
         with:
           name: ${{ matrix.shield }}
           path: ${{ matrix.shield }}.uf2
+
+      # What the pull request does to the image: the base branch's tree is built
+      # in the same place, with the same ZMK, and image_diff.py compares. Last,
+      # because it puts the base's files into the checkout. A help to the
+      # reader and no check: whatever fails here, the base's own build
+      # included, leaves the job green.
+      - name: Compare the image with the base branch's
+        if: needs.matrix.outputs.build != 'false' && github.event_name == 'pull_request'
+        continue-on-error: true
+        # Within the job's limit, which would fail the job.
+        timeout-minutes: 10
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BOARD: ${{ matrix.board }}
+          SHIELD: ${{ matrix.shield }}
+        run: |
+          set -euo pipefail
+          trap '[ $? = 0 ] || echo "**$SHIELD**: not compared with $BASE_REF, the log of the build job says why" | tee -a "$GITHUB_STEP_SUMMARY"' EXIT
+          work="$RUNNER_TEMP/image-diff"
+          mkdir -p "$work"
+          cp scripts/image_diff.py "$work/"
+          mv "$WS/build/$SHIELD" "$work/head"
+          base="$(git rev-parse HEAD^1)"
+          manifest=same
+          git diff --quiet "$base" HEAD -- config/west.yml || manifest=changed
+          # Not `west list -f {sha}`, which stops at the manifest: that one is
+          # config/ here and no clone.
+          projects() {
+            (cd "$WS" && west list -f '{name} {path}' | while read -r name path; do
+              if [ "$name" != manifest ]; then echo "$name $(git -C "$path" rev-parse HEAD)"; fi
+            done)
+          }
+          projects > "$work/projects.head"
+          git checkout --quiet --detach "$base"
+          rm -rf "$WS/config"
+          cp -R config "$WS/config"
+          if ! scripts/zmk-west.sh pairs | grep -xF "$BOARD"$'\t'"$SHIELD" > /dev/null; then
+            echo "**$SHIELD**: a new target, $BASE_REF has none to compare with" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cd "$WS"
+          # Only when the manifest differs: the update also moves ZMK to its
+          # newest main, and the diff below shows that too.
+          if [ "$manifest" = changed ]; then
+            "$GITHUB_WORKSPACE/scripts/zmk-west.sh" update --fetch=smart --fetch-opt=--filter=tree:0
+          fi
+          "$GITHUB_WORKSPACE/scripts/zmk-west.sh" build "$BOARD" "$SHIELD" ""
+          python3 "$work/image_diff.py" "$SHIELD" "$BASE_REF (${base:0:7})" "build/$SHIELD" "$work/head" | tee -a "$GITHUB_STEP_SUMMARY"
+          projects > "$work/projects.base"
+          if ! diff "$work/projects.base" "$work/projects.head" > "$work/projects.diff"; then
+            { echo "west projects, \`<\` $BASE_REF and \`>\` this pull request:"; echo '```'; grep '^[<>]' "$work/projects.diff"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
