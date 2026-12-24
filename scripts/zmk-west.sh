@@ -199,3 +199,5 @@ case "$cmd" in
   -h | --help) print_header ;;
   *) usage ;;
 esac
+
+# A line that the History check must refuse: t-0000.
