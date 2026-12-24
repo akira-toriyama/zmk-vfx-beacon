@@ -4,18 +4,19 @@ name: Release
 # (squash-safe: each merge point is expanded into its pull request's
 # pre-squash commits), computes the next version and the release notes in one
 # walk, and upserts the repository's single rolling DRAFT release, unless no
-# commit of that walk moves the version: then there is no draft and nothing is
-# built. No tag is created: publishing the draft by hand in the GitHub UI
-# creates it. Merging more grows the draft; unpublished versions never
-# multiply.
+# commit of that walk moves the version: then there is no draft. The firmware
+# is built on every push, whatever the verdict: it is main's only build, since
+# build.yml has no push trigger. No tag is created: publishing the draft by
+# hand in the GitHub UI creates it. Merging more grows the draft; unpublished
+# versions never multiply.
 # workflow_dispatch with dry_run=true is a full preview (verdict + notes +
 # firmware as an artifact) that writes no draft and consumes no version.
 # Convention: https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md
 #
 # The firmware comes from the same reusable as CI (zmk-build.yml), so the
 # release cannot build something CI did not. Jobs: version (verdict + draft
-# upsert, the earlier image off the draft) -> build (reusable) -> draft (asset
-# upload).
+# upsert, the earlier image off the draft) and build (reusable) side by side,
+# then draft (asset upload).
 on:
   push:
     branches: [main]
@@ -28,6 +29,13 @@ on:
 
 # Every job is bounded: with cancel-in-progress false a wedged run would hold
 # the group, and every later push would wait on it.
+#
+# One run at a time, and one that waits: a newer run takes the place of the
+# waiting one, which is cancelled
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency).
+# So of pushes in a row, those between the running one and the last are never
+# built. The last push is, unless a manual run starts while it waits and takes
+# its place.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -130,9 +138,12 @@ jobs:
           name: release-notes
           path: RELEASE_NOTES.md
 
+  # Every push to main, whatever the verdict and whatever the push changed
+  # (build-scope.sh skips for a pull request only): the draft's image is
+  # always that of the push that wrote the draft, a commit that moves no
+  # version is built too, and a run on main is what saves the cache that pull
+  # requests read.
   build:
-    needs: version
-    if: needs.version.outputs.release == 'true'
     uses: $/.github/workflows/zmk-build.yml
 
   draft:
@@ -141,7 +152,7 @@ jobs:
     # build.yaml) must not keep this push's prospector.uf2 off the draft. A
     # missing prospector.uf2 stops the Collect step, and the draft stays
     # without an image (the version job took the earlier one off); a failed
-    # version job, after which no build ran, skips the job.
+    # version job skips the job, and so does a verdict that releases nothing.
     if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.release == 'true' }}
     # Assets only: upload the firmware and prune anything outside the
     # allowlist. The draft itself (create / update / stale deletion / target)

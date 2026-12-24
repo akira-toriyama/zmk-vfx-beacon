@@ -64,6 +64,7 @@ jobs:
       # west brings an older workspace up to date, and make rebuilds what
       # changed of BabbleSim, whose build is in tools/.
       - name: Cache Zephyr, the modules and BabbleSim
+        id: cache
         uses: actions/cache@v6
         with:
           path: |
@@ -73,6 +74,15 @@ jobs:
             ${{ env.WS }}/tools
           key: ble-sim-west-${{ steps.zmk.outputs.manifest }}
           restore-keys: ble-sim-west-
+
+      # A restore that fails halfway only warns and leaves what it unpacked.
+      # west update keeps a missing file as a local deletion, and the job can
+      # save that tree as the next cache. cache-hit is empty after such a
+      # restore
+      # (https://github.com/akira-toriyama/zmk-vfx-beacon/actions/runs/51545087960).
+      - name: Drop a half-restored workspace
+        if: steps.cache.outputs.cache-hit == ''
+        run: rm -rf "$WS/zephyr" "$WS/modules" "$WS/optional" "$WS/tools"
 
       # smart: no fetch for a commit that the cache already has.
       - name: West update

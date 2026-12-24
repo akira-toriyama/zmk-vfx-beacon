@@ -29,10 +29,14 @@ jobs:
     timeout-minutes: 10
     outputs:
       include: ${{ steps.gen.outputs.include }}
+      build: ${{ steps.scope.outputs.build }}
     steps:
       - uses: actions/checkout@v7
         with:
-          # Reads build.yaml only, never pushes.
+          # A pull request's merge commit and both its parents, which
+          # build-scope.sh compares.
+          fetch-depth: 2
+          # Reads the checkout only, never pushes.
           persist-credentials: false
       - id: gen
         name: Derive the build matrix from build.yaml
@@ -42,6 +46,29 @@ jobs:
           echo "include=$include" >> "$GITHUB_OUTPUT"
           echo "matrix: $include"
 
+      # `false` only for a pull request to main that changes no file the build
+      # reads; the script gives the rule and writes the reason to the run's
+      # summary.
+      - id: scope
+        name: Decide whether to build
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          SHA: ${{ github.sha }}
+        run: scripts/build-scope.sh
+
+  # When the matrix job's `build` is `false`, every job below still runs and
+  # passes with its build steps skipped, because the main ruleset requires the
+  # prospector's check and can come to require the others:
+  # - a workflow that `paths` filters out reports no check, and the pull
+  #   request waits for it forever
+  #   (https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks);
+  # - a job-level `if` is evaluated before the matrix is applied
+  #   (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idif):
+  #   the run reports one skipped check under the job's name as it is written
+  #   below, expression and all, and none with a target's name
+  #   (https://github.com/akira-toriyama/canon/actions/runs/51541689593).
+  # Each build step asks `!= 'false'`, so that an output that is missing builds.
   build:
     needs: matrix
     runs-on: ubuntu-latest
@@ -58,7 +85,12 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Nothing to build
+        if: needs.matrix.outputs.build == 'false'
+        run: echo "The pull request changes no file that the build reads (scripts/build-scope.sh), so this job builds nothing."
+
       - uses: actions/checkout@v7
+        if: needs.matrix.outputs.build != 'false'
         with:
           # Build-only: west and the build write locally, never push.
           persist-credentials: false
@@ -67,6 +99,7 @@ jobs:
       # workspace holds, and so the cache.
       - name: Clone ZMK @ main
         id: zmk
+        if: needs.matrix.outputs.build != 'false'
         run: |
           set -euo pipefail
           ws="$RUNNER_TEMP/ws"
@@ -83,6 +116,7 @@ jobs:
       # restores it too. ble-sim.yml has a cache of its own, with BabbleSim.
       - name: Restore Zephyr and the modules
         id: cache
+        if: needs.matrix.outputs.build != 'false'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -102,6 +136,7 @@ jobs:
       # build; a pull request's run names GitHub's test merge, not a commit of
       # main.
       - name: West init + update (ZMK @ main)
+        if: needs.matrix.outputs.build != 'false'
         env:
           RESTORED: ${{ steps.cache.outputs.cache-matched-key }}
         run: |
@@ -115,9 +150,11 @@ jobs:
 
       # Before the build touches the trees. Only on main: every pull request can
       # read main's cache, and one that a pull request saved only its own runs
-      # could read. One leg is enough, as all of them hold the same trees.
+      # could read. One leg is enough, as all of them hold the same trees. On
+      # main the caller is release.yml for a push and build.yml for the weekly
+      # run: the condition names the branch, never the event.
       - name: Save Zephyr and the modules
-        if: github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.cache.outputs.cache-hit != 'true'
+        if: needs.matrix.outputs.build != 'false' && github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -129,6 +166,7 @@ jobs:
       # Fails too when a setting of the shield or of config/<shield>.conf did not
       # take (scripts/zmk-west.sh).
       - name: Build firmware
+        if: needs.matrix.outputs.build != 'false'
         env:
           BOARD: ${{ matrix.board }}
           SHIELD: ${{ matrix.shield }}
@@ -141,6 +179,7 @@ jobs:
       # One artifact per shield, named after it, so release.yml can collect
       # dist/<shield>/<shield>.uf2 without a mapping table.
       - name: Upload firmware artifact
+        if: needs.matrix.outputs.build != 'false'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.shield }}

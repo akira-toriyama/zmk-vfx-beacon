@@ -8,10 +8,12 @@ name: Build
 # Prospector Dongle's with a sprite embedded.
 
 on:
-  # Pull requests build once (pull_request); main builds once per push. The
-  # push arm is limited to main so a PR branch is not built twice.
-  push:
-    branches: [main]
+  # No push trigger: release.yml builds build.yaml's targets on every push to
+  # main, and a run here would build them a second time. The sprite image is
+  # built for a pull request and by the manual and the weekly run. A pull
+  # request to main that changes no file the build reads runs the jobs without
+  # building (scripts/build-scope.sh); the manual and the weekly run always
+  # build.
   pull_request:
   workflow_dispatch:
   # ZMK is followed at main: the weekly run catches an upstream break while
@@ -46,10 +48,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # A pull request's merge commit and both its parents, which
+          # build-scope.sh compares.
+          fetch-depth: 2
           # Build-only: west and the build write locally, never push.
           persist-credentials: false
 
+      # The rule of zmk-build.yml's matrix job, asked here a second time: to
+      # take that job's answer, this job would wait for every build job
+      # (`needs`). As there, `false` skips the steps below and the job passes,
+      # so that its check can be required. safe.directory: the checkout
+      # belongs to the runner's user and the container runs as another, so git
+      # refuses the repository and the script would answer `true` every time.
+      - id: scope
+        name: Decide whether to build
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          scripts/build-scope.sh
+
+      - name: Nothing to build
+        if: steps.scope.outputs.build == 'false'
+        run: echo "The pull request changes no file that the build reads (scripts/build-scope.sh), so this job builds nothing."
+
       - name: Write the config and a made-up GIF with its Kconfig fragment
+        if: steps.scope.outputs.build != 'false'
         run: |
           set -euo pipefail
           ws="$RUNNER_TEMP/ws"
@@ -73,6 +100,7 @@ jobs:
       # As in zmk-build.yml, whose build job saves the cache.
       - name: Clone ZMK @ main
         id: zmk
+        if: steps.scope.outputs.build != 'false'
         run: |
           set -euo pipefail
           ws="$RUNNER_TEMP/ws"
@@ -83,6 +111,7 @@ jobs:
 
       - name: Restore Zephyr and the modules
         id: cache
+        if: steps.scope.outputs.build != 'false'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -93,6 +122,7 @@ jobs:
           restore-keys: west-
 
       - name: West init + update (ZMK @ main)
+        if: steps.scope.outputs.build != 'false'
         env:
           RESTORED: ${{ steps.cache.outputs.cache-matched-key }}
         run: |
@@ -104,6 +134,7 @@ jobs:
       # Fails too when a line of the two confs did not take, or the image has no
       # sprite (scripts/zmk-west.sh).
       - name: Build firmware
+        if: steps.scope.outputs.build != 'false'
         run: |
           set -euo pipefail
           cd "$WS"
