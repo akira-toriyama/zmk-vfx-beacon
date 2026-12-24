@@ -5,8 +5,8 @@ name: Build
 # and the release artifacts cannot drift apart. The caller job is named `build`
 # so the status check reads `build / Build (<board>, <shield>)`. The sprite job
 # builds the one image a user gets that build.yaml does not list, the
-# Prospector Dongle's with a sprite embedded. The canon job builds the
-# broadcaster as it runs on hardware, in canon's tree.
+# Prospector Dongle's with a sprite embedded. The consumer job builds the
+# broadcaster in the tree of a keyboard that runs it.
 
 on:
   # No push trigger: release.yml builds build.yaml's targets on every push to
@@ -146,22 +146,23 @@ jobs:
           cd "$WS"
           "$GITHUB_WORKSPACE/scripts/zmk-west.sh" build xiao_ble/nrf52840/zmk prospector -sprite "$RUNNER_TEMP/sprite/sprite.conf"
 
-  # canon's imprint_dongle at canon's main, with this checkout in place of the
-  # commit that canon pins: canon's patches on ZMK and its two peripherals,
-  # which no target here has. canon moves its pin by hand, so without this job
-  # a change that does not fit canon shows on the day of the bump.
+  # The imprint_dongle of akira-toriyama/canon at its main, with this checkout
+  # in place of the commit that its manifest pins: a split central with two
+  # peripherals and patches on ZMK, which no target here has. The pin is moved
+  # by hand, so without this job a change that does not fit the keyboard shows
+  # on the day of the bump.
   #
-  # Never a required check: a change that canon has to follow is red here until
-  # canon's main has its half. For the same reason not in the weekly run, whose
-  # failure means that upstream moved.
-  canon:
+  # Never a required check: a change that the keyboard has to follow is red here
+  # until its main has its half. For the same reason not in the weekly run,
+  # whose failure means that upstream moved.
+  consumer:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The toolchain image of zmk-build.yml, and of canon's own build.
+    # The toolchain image of zmk-build.yml, and of the keyboard's own build.
     container:
       image: zmkfirmware/zmk-build-arm:stable
-    name: Build (canon's imprint_dongle)
+    name: Build (akira-toriyama/canon, imprint_dongle)
     defaults:
       run:
         shell: bash
@@ -170,17 +171,18 @@ jobs:
       - *scope
       - *nothing
 
-      # canon's checkout is its west topdir. It goes where the other jobs have
+      # The clone is its own west topdir. It goes where the other jobs have
       # theirs, because the paths are part of what the cache is found by.
-      - name: Clone canon @ main
+      - name: Clone akira-toriyama/canon @ main
         if: steps.scope.outputs.build != 'false'
         run: git clone --quiet --depth 1 https://github.com/akira-toriyama/canon "$RUNNER_TEMP/ws"
 
       - *zmk
       - *restore
 
-      # The cache lacks what canon's manifest adds, which the update brings.
-      - name: West init + update, and canon's patches
+      # The cache lacks what the keyboard's manifest adds, which the update
+      # brings. The script is the keyboard's.
+      - name: West init + update, and the keyboard's patches
         if: steps.scope.outputs.build != 'false'
         env:
           RESTORED: ${{ steps.cache.outputs.cache-matched-key }}
@@ -190,10 +192,10 @@ jobs:
           if [ -z "$RESTORED" ]; then rm -rf zephyr modules optional; fi
           scripts/zmk-west.sh update --fetch=smart --fetch-opt=--filter=tree:0
           scripts/zmk-west.sh patch
-          echo "This job builds canon $(git rev-parse HEAD) and ZMK $(git -C zmk rev-parse HEAD) with zmk-vfx-beacon $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "This job builds akira-toriyama/canon $(git rev-parse HEAD) and ZMK $(git -C zmk rev-parse HEAD) with zmk-vfx-beacon $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # What canon's `build-zmk.sh imprint_dongle --module <this checkout>` runs:
-      # Zephyr keys a module by the name in zephyr/module.yml, and an extra
+      # What the keyboard's `build-zmk.sh imprint_dongle --module <this checkout>`
+      # runs: Zephyr keys a module by the name in zephyr/module.yml, and an extra
       # module takes the place of the west project of that name.
       - name: Build firmware
         if: steps.scope.outputs.build != 'false'

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Decide whether a pull request can change a firmware image, so that the build
-# jobs of .github/workflows/zmk-build.yml and the sprite and canon jobs of
+# jobs of .github/workflows/zmk-build.yml and the sprite and consumer jobs of
 # build.yml build only when it can. Writes `build=true` or `build=false` to
 # $GITHUB_OUTPUT, with the reason in the log and the job summary.
 #
@@ -27,7 +27,9 @@
 # The list holds only what no step of those jobs reads: with every file that
 # `unread` passes deleted after the checkout, each image, the sprite job's
 # among them, had the sha256 that it has with them in place
-# (https://github.com/akira-toriyama/zmk-vfx-beacon/actions/runs/51545083644).
+# (https://github.com/akira-toriyama/zmk-vfx-beacon/actions/runs/51545083644),
+# and so had the consumer job's
+# (https://github.com/akira-toriyama/zmk-vfx-beacon/actions/runs/51598558806).
 # A new entry takes the same measurement: on a throwaway branch, put
 #   git ls-files -z | scripts/build-scope.sh unread | xargs -0 rm -f --
 # after the checkout of each job, build with and without that step through
