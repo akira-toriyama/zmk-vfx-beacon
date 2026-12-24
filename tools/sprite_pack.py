@@ -94,7 +94,9 @@ NAME_BYTES = 15
 # the two has no font that shows all of it.
 # Two files copy the ranges and change with them: src/font_pkmn.h, which
 # tools/pkmn_font.py writes with the font's glyphs (run it again), and the
-# sprite sender's SpriteName.swift (test_sprite_pack.py compares it).
+# sprite sender's SpriteName.swift (test_sprite_pack.py compares it). Two texts
+# name them in words: check_name's message and Kconfig's help for
+# BEACON_SPRITE_NAME.
 KATAKANA_RANGES = ((0x2640, 0x2640), (0x2642, 0x2642), (0x30A1, 0x30FC), (0xFF10, 0xFF1A),
                    (0xFF21, 0xFF3A))
 
