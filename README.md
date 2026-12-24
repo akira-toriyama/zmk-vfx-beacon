@@ -952,11 +952,12 @@ without it, and a dark screen lights at the first key press after the connection
 ends.
 
 **Emptying the room.** Flashing an image, the Actions route's included, leaves
-the pack in the room, unless an overlay gives the room's flash to the code
-(Then, as you want them: no receiver). `./scripts/build.sh --reset` builds
-`firmware/prospector_RESET.uf2`, the default image with
-`CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START=y`, which erases the room at every
-boot. Flash it, let the device boot once, and flash your usual image again.
+the pack in the room. Only an image that an overlay lets grow into the room
+overwrites it (Then, as you want them: no receiver).
+
+`./scripts/build.sh --reset` builds `firmware/prospector_RESET.uf2`, the default
+image with `CONFIG_BEACON_SPRITE_ROOM_RESET_ON_START=y`, which erases the room
+at every boot. Flash it, let the device boot once, and flash your usual image again.
 Without Docker, put that line into `config/prospector.conf` for one build of
 your config's CI. There are three reasons to do it:
 
