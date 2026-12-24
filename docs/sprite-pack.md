@@ -11,9 +11,8 @@ and the tool open a pack or refuse it. This page is the why.
 
 ## Why not the GIF itself
 
-The Prospector Dongle played the GIF file as it was (LVGL's gifdec) until the
-pack replaced it. Three things made the GIF the wrong unit for a sprite that
-changes over the air:
+LVGL can play a GIF file as it is (gifdec). Three things make the GIF the wrong
+unit for a sprite that changes over the air:
 
 - A GIF frame is a patch over the previous frame, so playback only moves
   forward: catching up after a slow render decodes every frame in between, and
@@ -24,8 +23,8 @@ changes over the air:
   pairs, 105,673 frames showed only 36,015 distinct pictures.
 - gifdec keeps 5 bytes a pixel plus a 16 KiB LZW cache in the LVGL pool. A
   sprite that fills the box (276x170 with the name row) would need over
-  250 KB, and one of a third of that area 94,584 bytes, more than the 90,112
-  byte pool gifdec had.
+  250 KB, and one of a third of that area 94,584 bytes, more than the whole
+  64 KiB pool.
 
 ## What a pack stores
 

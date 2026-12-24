@@ -19,8 +19,8 @@ Dongle shows only while a modifier is held. The colours are picked so:
 
 - A colour's weight in a view is the pixels that show it, summed over the
   frames, each frame counted for its delay as browsers play it
-  (sprite_pack.play_delay; the device's SPEED_PCT scales every frame alike):
-  what the eye sees most.
+  (sprite_pack.play_delay; the device's SPRITE_CLOCK_SPEED_PCT,
+  src/sprite_clock.h, scales every frame alike): what the eye sees most.
 - Transparent pixels count for nothing, and neither do dark ones, value (HSV)
   under DARK (a fifth). The key LEDs scale each slot so that its brightest
   channel is their level (zmk-vfx-lantern's rule), so a dark slot would light
