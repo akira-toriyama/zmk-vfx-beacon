@@ -42,28 +42,38 @@ config BEACON_SCREEN
 
       The screen's options follow it: the backlight
       (BEACON_BACKLIGHT_BRIGHTNESS) and the screen-off time
-      (BEACON_SCREEN_OFF_AFTER_S) with a pwm-leds node, whose LED 0 is the
-      backlight; the sprite (BEACON_SPRITE_GIF); the sprite room
+      (BEACON_SCREEN_OFF_AFTER_S) with CONFIG_LED_PWM=y and a chosen
+      beacon,backlight in the devicetree, which names an LED of a pwm-leds
+      node; the sprite (BEACON_SPRITE_GIF); the sprite room
       (BEACON_SPRITE_RECEIVE) with a sprite_partition of the SoC's own flash
       in the devicetree.
+
+DT_CHOSEN_BEACON_BACKLIGHT := beacon,backlight
+
+config BEACON_BACKLIGHT
+    bool
+    default $(dt_chosen_enabled,$(DT_CHOSEN_BEACON_BACKLIGHT))
+    depends on BEACON_SCREEN && LED_PWM
+    help
+      Set when the devicetree's chosen beacon,backlight names the LED of a
+      pwm-leds node that lights the display (src/backlight.c).
 
 config BEACON_BACKLIGHT_BRIGHTNESS
     int "Backlight brightness of the lit screen (percent)"
     range 0 100
-    default 80
-    depends on BEACON_SCREEN && LED_PWM
+    default 20
+    depends on BEACON_BACKLIGHT
     help
-      Duty cycle written to the backlight, LED 0 of the devicetree's
-      pwm-leds node, at boot, before LVGL and ZMK's display start. No
-      ambient light sensor is read (the prospector shield's beekeeb unit has
-      none), so a lit screen keeps this value; BEACON_SCREEN_OFF_AFTER_S
-      turns the backlight off and back on to it.
+      Duty cycle written to the backlight at boot, before LVGL and ZMK's
+      display start. No ambient light sensor is read (the prospector
+      shield's beekeeb unit has none), so a lit screen keeps this value;
+      BEACON_SCREEN_OFF_AFTER_S turns the backlight off and back on to it.
 
 config BEACON_SCREEN_OFF_AFTER_S
     int "Turn the screen off after this many seconds without a key press (0 = never)"
     range 0 86400
     default 300
-    depends on BEACON_SCREEN && LED_PWM
+    depends on BEACON_BACKLIGHT
     help
       Once the keyboard's status payload has counted no key press for this
       long, the backlight fades out within a second and the panel is

@@ -21,6 +21,11 @@
     chosen {
         zmk,kscan = &kscan0;
         zephyr,display = &st7789v;
+        beacon,backlight = &backlight;
+    };
+
+    aliases {
+        /delete-property/ pwm-led0;
     };
 
     /* ZMK requires a kscan; the device has no keys, and the keymap binds
@@ -32,7 +37,10 @@
         input-gpios = <&xiao_d 2 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
     };
 
-    /* Backlight on P1.11 (XIAO D6), 1 kHz PWM. */
+    /* Backlight on P1.11 (XIAO D6), 1 kHz PWM, a high pin lights it. The board
+     * has a pwmleds node too, into which this one merges, and its LED there,
+     * pwm_led_0, is on the same channel, inverted and at 50 Hz: deleted below,
+     * so that nothing can drive the backlight through it. */
     pwmleds {
         compatible = "pwm-leds";
         backlight: backlight {
@@ -42,6 +50,8 @@
     };
 };
 
+/delete-node/ &pwm_led0;
+
 &spi2 {
     status = "disabled";
 };
@@ -50,6 +60,10 @@
     pwm0_default: pwm0_default {
         group1 {
             psels = <NRF_PSEL(PWM_OUT0, 1, 11)>;
+            /* The board's, for its inverted LED: the pin would be high, the
+             * backlight fully lit, from the PWM driver's start until
+             * src/backlight.c sets the brightness. */
+            /delete-property/ nordic,invert;
         };
     };
 
