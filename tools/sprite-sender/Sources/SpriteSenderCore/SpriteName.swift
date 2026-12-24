@@ -11,7 +11,7 @@ public enum SpriteName {
     /// The characters of the katakana font, by block: sprite_pack.py's
     /// KATAKANA_RANGES, which tools/pkmn_font.py renders in full (the font is
     /// public and a name names the subject, so it is never cut to a name).
-    /// Change the two together.
+    /// Change the two together: tools/test_sprite_pack.py fails while they differ.
     public static let katakanaRanges: [ClosedRange<UInt32>] = [
         0x2640...0x2640, 0x2642...0x2642, 0x30A1...0x30FC, 0xFF10...0xFF1A, 0xFF21...0xFF3A,
     ]

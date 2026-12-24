@@ -3,6 +3,7 @@ file enters the repository): python3 -m unittest discover tools."""
 import contextlib
 import io
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -402,6 +403,15 @@ class SpritePackTest(unittest.TestCase):
             self.assertEqual(len(sprite_pack.unpack(bad)), 1)
         self.assertEqual(sprite_pack.name_kind(b"\xffA".decode("utf-8", "surrogateescape")),
                          "a name the HP bar cannot show")
+
+    def test_the_sprite_sender_has_the_same_katakana_ranges(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite-sender", "Sources",
+                            "SpriteSenderCore", "SpriteName.swift")
+        with open(path, encoding="utf-8") as f:
+            literal = re.search(r"katakanaRanges: \[ClosedRange<UInt32>\] = \[(.*?)\]", f.read(), re.S).group(1)
+        ranges = [tuple(int(end, 16) for end in item.split("..."))
+                  for item in re.split(r"[,\s]+", literal) if item]
+        self.assertEqual(ranges, list(sprite_pack.KATAKANA_RANGES))
 
     def test_name_kind_says_the_alphabet_only(self):
         self.assertEqual(sprite_pack.name_kind(""), "no name")
