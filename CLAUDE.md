@@ -264,8 +264,9 @@ build・flash・読み取りの仕方。使い方は [README.md](README.md) に�
 - main の ruleset が必須にしている check は、`build` の 3 つ、`sprite` の 1 つ、`history`（`history.yml`）、
   `lint / lint`、`picture-ban / picture-ban`、`repo-policy / repo-policy`、`review-gate / gate` である
   （`gh api repos/akira-toriyama/zmk-vfx-beacon/rules/branches/main`、2026-12-27）。ruleset は check を名前で
-  指すので、名前を変えた pull request は、前の名前の check を待ったまま merge できない。ruleset を編集するのは、
-  ユーザーの承認の後だけ（`.github` の
+  指すので、名前を変えた pull request は、前の名前の check を待ったまま merge できない（job `history` の名前を
+  変えた [#166](https://github.com/akira-toriyama/zmk-vfx-beacon/pull/166) は、すべての run が緑でも `BLOCKED`
+  だった、2026-12-27）。ruleset を編集するのは、ユーザーの承認の後だけ（手順は `.github` の
   [docs/repo-settings.md](https://github.com/akira-toriyama/.github/blob/main/docs/repo-settings.md)）。
 - ほかの check は、どれも必須ではない。`harness.yml` は `scripts/harness/run.sh` を、`ble-sim.yml` は無線の
   simulation を動かす（「デバッグと装置の操作」）。どちらも、自分が読むファイルが変わったときに動く。
