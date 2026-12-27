@@ -21,8 +21,8 @@
 # event that is not a pull request (the weekly run, a manual run, release.yml's
 # build of a push to main), a commit that cannot be resolved and a command that
 # fails all answer `true`: a needless build costs minutes, while a wrong
-# `false` reports the required check `build / Build (<board>, <shield>)` as
-# passed for a change that nothing built.
+# `false` reports the required checks, `build / Build (<board>, <shield>)` and
+# the sprite job's, as passed for a change that nothing built.
 #
 # The list holds only what no step of those jobs reads: with every file that
 # `unread` passes deleted after the checkout, each image, the sprite job's

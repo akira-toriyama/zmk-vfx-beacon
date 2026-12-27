@@ -58,8 +58,8 @@ jobs:
         run: scripts/build-scope.sh
 
   # When the matrix job's `build` is `false`, every job below still runs and
-  # passes with its build steps skipped, because the main ruleset requires the
-  # prospector's check and can come to require the others:
+  # passes with its build steps skipped, because the main ruleset requires
+  # their checks:
   # - a workflow that `paths` filters out reports no check, and the pull
   #   request waits for it forever
   #   (https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks);

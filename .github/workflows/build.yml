@@ -42,6 +42,7 @@ jobs:
     # The toolchain image of zmk-build.yml.
     container:
       image: zmkfirmware/zmk-build-arm:stable
+    # The main ruleset requires the check of this name; keep it stable.
     name: Build (xiao_ble/nrf52840/zmk, prospector, made-up sprite)
     defaults:
       run:
@@ -59,7 +60,7 @@ jobs:
       # The rule of zmk-build.yml's matrix job, asked here a second time: to
       # take that job's answer, this job would wait for every build job
       # (`needs`). As there, `false` skips the steps below and the job passes,
-      # so that its check can be required. safe.directory: the checkout
+      # so that the required check reports. safe.directory: the checkout
       # belongs to the runner's user and the container runs as another, so git
       # refuses the repository and the script would answer `true` every time.
       - &scope

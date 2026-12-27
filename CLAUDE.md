@@ -212,14 +212,13 @@ build・flash・読み取りの仕方。使い方は [README.md](README.md) に�
     `%f` と `%e` の経路にしか無かった（`llvm-objdump`、2026-09-26）。
 - `build.yml` は、pull request、手動、週 1 回で build し、push では決して build しない。job は次のとおり:
   - `build`: build.yaml のすべての target を、この repo の reusable `zmk-build.yml` で
-    build する（ZMK のものを使わない理由は、その中にある）。ruleset は
-    `build / Build (xiao_ble/nrf52840/zmk, prospector)` を必須にしている。check build の job は
-    `build / Build (nice_nano/nrf52840/zmk, corne_left)` と
-    `build / Build (nice_nano/nrf52840/zmk, reviung41)` で、
-    ruleset が名指しして初めて必須になる（ruleset を編集するのはユーザーで、どちらもまだ名指しされていない、
-    2026-12-27）。
+    build する（ZMK のものを使わない理由は、その中にある）。check は target ごとに 1 つあり、3 つとも
+    必須である: `build / Build (xiao_ble/nrf52840/zmk, prospector)` と、check build の
+    `build / Build (nice_nano/nrf52840/zmk, corne_left)`、
+    `build / Build (nice_nano/nrf52840/zmk, reviung41)`。build.yaml に足した target の check は、ruleset が
+    名指しして初めて必須になる。
   - `sprite`: `Build (xiao_ble/nrf52840/zmk, prospector, made-up sprite)`。Actions の経路の設定に、job が作る
-    GIF と名前を使う。何も upload せず、必須でもない。
+    GIF と名前を使う。何も upload しない。必須である。
   - `consumer`: `Build (akira-toriyama/canon, imprint_dongle)`。canon の main の Imprint Dongle を、この
     checkout を module にして build する。週 1 回の run には入らない。必須ではない:
     canon が追随しなければならない変更では、canon の main が追随するまで赤いままになる。
@@ -262,11 +261,16 @@ build・flash・読み取りの仕方。使い方は [README.md](README.md) に�
     一度も build されないことがある。
   - **`BEACON_PAYLOAD_VERSION` を変えたら、draft を publish する**（ユーザーの手順）: それまで最新の
     release の image は、main から build したキーボードを聞けない。
+- main の ruleset が必須にしている check は、`build` の 3 つ、`sprite` の 1 つ、`history`（`history.yml`）、
+  `lint / lint`、`picture-ban / picture-ban`、`repo-policy / repo-policy`、`review-gate / gate` である
+  （`gh api repos/akira-toriyama/zmk-vfx-beacon/rules/branches/main`、2026-12-27）。ruleset は check を名前で
+  指すので、名前を変えた pull request は、前の名前の check を待ったまま merge できない。ruleset を編集するのは、
+  ユーザーの承認の後だけ（`.github` の
+  [docs/repo-settings.md](https://github.com/akira-toriyama/.github/blob/main/docs/repo-settings.md)）。
 - ほかの check は、どれも必須ではない。`harness.yml` は `scripts/harness/run.sh` を、`ble-sim.yml` は無線の
   simulation を動かす（「デバッグと装置の操作」）。どちらも、自分が読むファイルが変わったときに動く。
-  `history.yml` は、すべての pull request で動く。`tools-test.yml` は `tools/` の test を動かす（Python を
-  Ubuntu と macOS の `/usr/bin/python3` で、その後に sprite sender の `swift build` と `swift test`）。この
-  repo 自身の job には、どれも `timeout-minutes` がある。
+  `tools-test.yml` は `tools/` の test を動かす（Python を Ubuntu と macOS の `/usr/bin/python3` で、その後に
+  sprite sender の `swift build` と `swift test`）。この repo 自身の job には、どれも `timeout-minutes` がある。
 - 利用者の形を ZMK 自身の CI で build するのは、
   [zmk-config-lantern-check](https://github.com/akira-toriyama/zmk-config-lantern-check) である。これは
   zmk-vfx-lantern の確認用の repo で、ZMK の `unified-zmk-config-template` の fork（fork にした理由は

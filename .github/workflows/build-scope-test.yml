@@ -1,8 +1,8 @@
 name: Build scope
 
 # The table test of scripts/build-scope.sh, the rule by which a pull request's
-# build jobs pass without building. A wrong skip is silent, since one of those
-# jobs is the required check, so the rule changes only together with its
+# build jobs pass without building. A wrong skip is silent, since required
+# checks are among those jobs, so the rule changes only together with its
 # table. Not a required check itself: the paths filter skips a pull request
 # that touches none of the files, and a required check that never reports
 # blocks the merge.
