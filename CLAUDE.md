@@ -37,12 +37,11 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
   - [canon](https://github.com/akira-toriyama/canon), the one keyboard on
     hardware, for both dongles and the halves. Its `config/imprint_dongle.conf`
     has `CONFIG_BEACON_STATUS_BROADCAST=y`,
-    `CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING=y`,
-    `CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD=y` and
-    `CONFIG_BT_EXT_ADV_MAX_ADV_SET=2`, which is the module's own default. Its
-    halves take the 1200 baud entry alone (`config/imprint_left.conf`,
-    `config/imprint_right.conf`, `config/cdc_acm_port.dtsi`). A merge here
-    reaches the devices with canon's pin bump and a flash.
+    `CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING=y` and
+    `CONFIG_BEACON_BOOTLOADER_ON_1200_BAUD=y`. Its halves take the 1200 baud
+    entry alone (`config/imprint_left.conf`, `config/imprint_right.conf`,
+    `config/cdc_acm_port.dtsi`). A merge here reaches the devices with canon's
+    pin bump and a flash.
   - zmk-config-lantern-check, README's recipe under ZMK's own workflow (Build).
   - prospector-sprite-template, which calls the reusable
     `prospector-sprite.yml` (Build).
@@ -55,15 +54,15 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
   archives `tools/` from this clone's `origin/main`, as last fetched, and
   rebuilds the app when that commit has changed. The 06:00 LaunchAgent
   (`system/modules/sprite-sender.nix`) then runs `daily`, `colours` and canon's
-  `dongle.py palette`, each only after the one before it succeeded. So before a
-  merge that changes what these run, run `daily --dry-run` and `colours` with
-  the pull request's own build.
+  `dongle.py palette` and `dongle.py effect --daily`, each only after the one
+  before it succeeded. So before a merge that changes what the first two run,
+  run `daily --dry-run` and `colours` with the pull request's own build.
 - README is written for a consumer, in the order a consumer reads it: whether
   it fits their keyboard, the least, the options, the sprites, what it does, the
   sprite in detail.
   - No history: no task ids, dates or records of canon's. They live here.
     [history.yml](.github/workflows/history.yml) fails a pull request that puts
-    them anywhere else in the tree; its header names the files it skips. Source
+    them anywhere else in the tree, but for the files in its `skip`. Source
     comments, Kconfig help, docs/sprite-pack.md and the release notes are under
     the same rule. `glyph.toml`'s subject patterns drop a trailing task id from
     the notes.
@@ -144,10 +143,10 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
     `/usr/bin/python3` (CI: `tools-test.yml`). They write their own GIFs, CSV
     and TTF. `test_sprite_fetch.py` serves its files from an HTTP server of its
     own, and `test_beacon_port.py` runs on a pseudo-terminal, never a device's
-    port: 9 of its tests fail with an error inside Claude Code's Bash sandbox,
-    which refuses the pseudo-terminal and `ioreg`, so run them outside it
-    (2026-12-23). The 1,298-GIF checks against Pillow and the round trips are
-    local only: the GIFs are personal files.
+    port. Run them outside Claude Code's Bash sandbox, which refuses the server,
+    the pseudo-terminal and `ioreg`: inside it 9 tests of the second fail with an
+    error and none of the first runs (2026-12-27). The 1,298-GIF checks against
+    Pillow and the round trips are local only: the GIFs are personal files.
 - `tools/sprite-sender/` (Swift, no dependencies; README "The sprite sender"
   has the config, the choice of the device and the exit codes).
   - `SpriteSenderCore` is pure: the arguments (`Command`), the config, which
@@ -278,8 +277,9 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
     Actions route's settings with a GIF and a name that the job makes up. It
     uploads nothing and is not required.
   - `consumer`: `Build (akira-toriyama/canon, imprint_dongle)`, canon main's
-    Imprint Dongle with this checkout as the module. Not required: a change that
-    canon has to follow keeps it red until canon's main does.
+    Imprint Dongle with this checkout as the module, not in the weekly run. Not
+    required: a change that canon has to follow keeps it red until canon's main
+    does.
 - `scripts/build-scope.sh` decides whether a pull request builds. Only a pull
   request to main whose every changed file is on the list in its `unread()`
   answers `build=false`; every build job then still runs and passes with its
@@ -300,22 +300,22 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
     check names never appear. Why pull requests to main alone: a pull request
     whose base moves to main later does not run again and would keep the green
     check of a change that nothing built (canon#370).
-- A pull request's build jobs also build the base branch's image and compare
-  the two (`scripts/image_diff.py`), in the job summary and the log:
+- In a pull request the jobs of `build` also build the base branch's image and
+  compare the two (`scripts/image_diff.py`), in the job summary and the log:
   byte-identical, or the change in FLASH and RAM. Do not build twice on this
   Mac to show that a comment or a refactoring leaves the image as it was. The
   API does not give a summary: `gh run view <run> --log | grep '\*\*'`.
 - `scripts/zmk-west.sh build` fails a build when a `CONFIG_` line of
-  `config/<shield>.conf` is not in the build's `.config` verbatim, and in a
+  `config/<shield>.conf` or of a fragment did not take in its `.config`, and in a
   build without fragments also when a line of the shield's conf or a default of
-  its `Kconfig.defconfig` is not. Zephyr only warns about a value that does not
+  its `Kconfig.defconfig` did not. Zephyr only warns about a value that does not
   take, so a broadcaster whose dependency stopped being met would leave the
   check green and checking nothing (canon t-4hw7, 2026-11-08). CI, build.sh and
   `prospector-sprite.yml` all build through it.
 - `release.yml` keeps a rolling draft release of `prospector.uf2`, tagged when
   published by hand. It builds every build.yaml target on every push to main,
-  and no other workflow builds main; the first leg on main saves main's west
-  cache.
+  and no other workflow builds a push to main; the first leg on main saves
+  main's west cache.
   - Its Collect step is an allowlist that lets `corne_left.uf2` and
     `reviung41.uf2` be built and never attached; a fourth build.yaml target
     fails it until named there.
@@ -364,7 +364,7 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
   2026-12-24). When it merges, the caveat goes from README (Then, as you want
   them: the halves' batteries, and The one consumer's clause on canon's
   patches), the `BEACON_STATUS_BROADCAST` help, the header of
-  `src/status_broadcaster.c` and the item on canon's `imprint_dongle` in
+  `src/status_broadcaster.c` and the item on `CONFIG_BT_EXT_ADV_MAX_ADV_SET` in
   Invariants, and from zmk-vfx-lantern's README, and canon's patch with it
   (canon's `patches/zmk/README.md`).
 - `prospector-sprite.yml` is a reusable for other people's runs (README "A
@@ -854,12 +854,14 @@ ambiguous. This record says what has worked since when, and where the numbers ar
   `--/100`, and the flash of canon's pinned image brought the battery back.
 - The 1200 baud entry: on the Prospector Dongle since 2026-09-26 (canon's patch
   of t-ogura/prospector-zmk-module, canon #219, from which
-  `src/bootloader_on_1200_baud.c` came), and on canon's halves since 2026-12-24
-  (left and right, back within 17 s).
-- The screen: a dump of the device equals `docs/screen.svg` without one differing
-  pixel (2026-12-24). Two margins come from the panel: a box 2 px from its edge
-  lost its corners to the panel's round ones, and 8 px between `HP` and the bar
-  looked joined (69211b5, with an 8x16 unscii; both 2026-09-28).
+  `src/bootloader_on_1200_baud.c` came), and on canon's halves since 2026-10-19
+  (canon t-y6dz; again on 2026-12-24, back within 17 s).
+- The screen: a dump of the device, on a test image that draws the figure's
+  values, equals `docs/screen.svg` but for the smoothing of the rounded corners,
+  122 pixels by 28 of 255 at most (2026-12-24). Two margins come from the
+  panel: a box 2 px from its edge lost its corners to the panel's round ones, and
+  8 px between `HP` and the bar looked joined (69211b5, with an 8x16 unscii; both
+  2026-09-28).
 - The backlight on the chosen LED (#149), 2026-12-24: the fade is smooth and the
   dark screen dark. Before it, the panel brightened once before it went dark, and
   the dark screen glowed.
