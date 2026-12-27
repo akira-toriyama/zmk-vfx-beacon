@@ -314,8 +314,8 @@ build, flash and read the devices. Usage: [README.md](README.md). English only.
   `prospector-sprite.yml` all build through it.
 - `release.yml` keeps a rolling draft release of `prospector.uf2`, tagged when
   published by hand. It builds every build.yaml target on every push to main,
-  and no other workflow builds a push to main; the first leg on main saves
-  main's west cache.
+  which no other workflow does (`ble-sim.yml` builds its simulation there); the
+  first leg on main saves main's west cache.
   - Its Collect step is an allowlist that lets `corne_left.uf2` and
     `reviung41.uf2` be built and never attached; a fourth build.yaml target
     fails it until named there.
