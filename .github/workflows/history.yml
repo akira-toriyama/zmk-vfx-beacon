@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  history:
+  history-renamed:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
