@@ -1322,7 +1322,8 @@ names another. `--clean` deletes what the script made in it.
 One build runs at a time on a machine, whatever its workspace: a second one says
 which run it waits for and starts when that one ends. The `build.sh` of
 zmk-vfx-lantern and the `build-zmk.sh` of
-[canon](https://github.com/akira-toriyama/canon) wait in the same line.
+[akira-toriyama/canon](https://github.com/akira-toriyama/canon) wait in the same
+line.
 
 The images are build checks as much as firmware: `prospector.uf2`, the
 Prospector Dongle's image and the one the release attaches; `corne_left.uf2`,
