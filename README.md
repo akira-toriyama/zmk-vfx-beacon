@@ -974,8 +974,8 @@ your config's CI. There are three reasons to do it:
 - The device does not start with the pack that is in the room.
 
 During the erase, about eight seconds, the screen is dark and the device has no
-USB port (computed from the time of one page; the erase at boot is not tried on
-hardware).
+USB port. The port is back about eleven seconds after the flash, against two or
+three with the usual image (measured).
 
 There is no pairing and no encryption: anyone in range can connect, write the
 room and read the report (below). The report gives the name of the sprite

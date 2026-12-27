@@ -307,12 +307,13 @@ config BEACON_SPRITE_ROOM_RESET_ON_START
         the room plays in its place at every boot;
       - the device does not start with the pack in the room.
 
-      The erase takes about eight seconds for the prospector shield's 384 KiB
-      (computed from the time of one page, not measured). Until it ends the
-      screen is dark and the device has no USB port; then the screen shows
-      the embedded sprite, or none. A device that keeps the image receives
-      and plays packs as usual, loses the last one at the next boot, and
-      wears the room's flash by one erase at every boot.
+      The erase takes about eight seconds for the prospector shield's 384 KiB.
+      Until it ends the screen is dark and the device has no USB port: the
+      port is back about eleven seconds after the flash, against two or three
+      with the usual image (measured). Then the screen shows the embedded
+      sprite, or none. A device that keeps the image receives and plays packs
+      as usual, loses the last one at the next boot, and wears the room's
+      flash by one erase at every boot.
 
 config BEACON_SPRITE
     bool
