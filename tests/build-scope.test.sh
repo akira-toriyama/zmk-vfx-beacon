@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Table-test scripts/build-scope.sh, which decides whether the build jobs of a
 # pull request build. A wrong `false` is silent: the jobs pass without a build,
-# and one of them is the required check. So the table holds every way to a
+# and required checks are among them. So the table holds every way to a
 # `false` next to the smallest change that must turn it into a `true`.
 #
 # Each case is a throwaway git repository with the commits GitHub would hand

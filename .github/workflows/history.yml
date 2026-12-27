@@ -19,6 +19,7 @@ permissions:
   contents: read
 
 jobs:
+  # The main ruleset requires the check of this name; keep it stable.
   history:
     runs-on: ubuntu-latest
     timeout-minutes: 10
