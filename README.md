@@ -1104,7 +1104,7 @@ the first of these two that the screen can show whole, or nothing:
    `'`.
 
 `--lang en` tries the English name alone (the Actions route's default, below).
-When it prints nothing, and without the `names` key, the name is the GIF's
+When the tool prints nothing, or without the `names` key, the name is the GIF's
 number. The log says which alphabet (`name: katakana from the name dictionary`
 or `name: ASCII`), never the name, its length or whether an ASCII name is the
 number.
