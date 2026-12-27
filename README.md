@@ -1316,9 +1316,13 @@ build the `prospector` shield only: without a target the run takes build.yaml's
 The west workspace lives in `~/.cache/zmk-vfx-beacon`. The first run downloads
 ZMK and its modules into it, and a later one updates them by itself only when
 `config/west.yml` has changed or the last update did not finish. Every clone
-shares the workspace, one run at a time: a second one exits 1. For runs side by
-side, give each a workspace of its own: `ZMK_WS=<dir>`, an absolute path outside
-the repository. `--clean` deletes what the script made in it.
+shares the workspace; `ZMK_WS=<dir>`, an absolute path outside the repository,
+names another. `--clean` deletes what the script made in it.
+
+One build runs at a time on a machine, whatever its workspace: a second one says
+which run it waits for and starts when that one ends. The `build.sh` of
+zmk-vfx-lantern and the `build-zmk.sh` of
+[canon](https://github.com/akira-toriyama/canon) wait in the same line.
 
 The images are build checks as much as firmware: `prospector.uf2`, the
 Prospector Dongle's image and the one the release attaches; `corne_left.uf2`,
