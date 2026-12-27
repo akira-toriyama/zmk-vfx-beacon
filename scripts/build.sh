@@ -92,10 +92,15 @@
 # collection to someone who has it, and the name's alphabet says whether its
 # katakana name fit.
 #
+# Turns: one local build at a time on this host, zmk-vfx-lantern's build.sh and
+# akira-toriyama/canon's build-zmk.sh included and whatever their ZMK_WS
+# (~/.cache/zmk-docker-build.lock). A run that finds another one building says
+# which on stderr, waits for it to end and then reads its inputs anew.
+#
 # Workspace under $ZMK_WS, an absolute path outside this repository (default
-# ~/.cache/zmk-vfx-beacon), one for every checkout and one run at a time (.lock;
-# a parallel run takes a ZMK_WS of its own), kept between runs so that west
-# update runs once per config/west.yml:
+# ~/.cache/zmk-vfx-beacon), one for every checkout (.lock: a run stops at once
+# while a --clean uses it), kept between runs so that west update runs once per
+# config/west.yml:
 #   ws/       west topdir: ws/config (a copy of this repository's config/),
 #             .west/ (.west/beacon-updated: the config/west.yml of the last
 #             west update that ended well), zmk/, zephyr/, modules/, and
@@ -112,6 +117,7 @@
 # Environment: ZMK_WS (the workspace), ZMK_IMAGE (the build image).
 set -euo pipefail
 
+ARGV=("$@")
 # A relative --sprite or --sprite-conf path is the caller's.
 CALLER_DIR="$PWD"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -227,6 +233,46 @@ clean_workspace() {
   done
   # .lock stays: a run that has opened a deleted one locks it beside the next
   # run, which makes and locks its own.
+}
+
+# One local build at a time on this host: zmk-vfx-lantern's build.sh and
+# build-zmk.sh of akira-toriyama/canon, a keyboard configuration that uses both
+# modules, lock the same file, so its path changes in the three together. The
+# lock is on the descriptor: a killed run gives up its turn by itself, once its
+# docker client has ended too. A host where the file cannot be locked builds
+# without turns.
+TURN="${HOME:-}/.cache/zmk-docker-build.lock"
+take_turn() {
+  local rc ahead shown="" waited=0
+  if [ -n "${ZMK_BUILD_HAS_TURN:-}" ]; then
+    unset ZMK_BUILD_HAS_TURN
+    return
+  fi
+  if ! mkdir -p "${TURN%/*}" 2>/dev/null || ! { exec 8>>"$TURN"; } 2>/dev/null; then
+    echo "build.sh: cannot write $TURN: not waiting for other builds" >&2
+    return
+  fi
+  while :; do
+    rc=0
+    if command -v lockf >/dev/null; then lockf -s -t 2 8 || rc=$?; else flock -E 75 -w 2 8 || rc=$?; fi
+    [ "$rc" -eq 75 ] || break
+    waited=1
+    # Read each time: the turn can go to another run that waits.
+    ahead="$(cat "$TURN")"
+    if [ "$ahead" != "$shown" ]; then echo "build.sh: waiting for the build of $ahead" >&2; fi
+    shown="$ahead"
+  done
+  if [ "$rc" -ne 0 ]; then
+    echo "build.sh: cannot lock $TURN: not waiting for other builds" >&2
+    return
+  fi
+  echo "$REPO (pid $$, since $(date +%H:%M:%S))" >"$TURN"
+  # build.yaml and the arguments' files were read before the wait: start over,
+  # with the lock on the descriptor.
+  if [ "$waited" -eq 1 ]; then
+    cd "$CALLER_DIR"
+    ZMK_BUILD_HAS_TURN=1 exec "$REPO/scripts/build.sh" ${ARGV[@]+"${ARGV[@]}"}
+  fi
 }
 
 while [ $# -gt 0 ]; do
@@ -400,6 +446,7 @@ if ! docker info >/dev/null 2>&1; then
   die 1 "the Docker daemon is not running (on macOS: open -a Docker)"
 fi
 
+take_turn
 lock_workspace
 
 # Taken with the snapshot below, not after the build: a commit or an edit
