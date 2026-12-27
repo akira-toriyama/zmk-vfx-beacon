@@ -37,8 +37,7 @@ jobs:
           name='(?<!akira-toriyama/)\bcanon\b'
           # Besides CLAUDE.md: glyph.toml, whose patterns take an id off a
           # commit's subject, and the files that fleet-sync overwrites, which
-          # say so in their first line or are named here (Vale's come when
-          # fleet-sync no longer holds them back from this repository).
+          # say so in their first line or are named here.
           skip=(':!CLAUDE.md' ':!glyph.toml' ':!docs/commit-convention.md'
             ':!.github/textlint.yml' ':!.vale.ini' ':!.github/vale')
           while IFS= read -r file; do
