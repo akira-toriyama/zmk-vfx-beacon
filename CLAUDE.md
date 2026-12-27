@@ -24,9 +24,9 @@ build・flash・読み取りの仕方。使い方は [README.md](README.md) に�
 
   後の 2 つは check build である: CI が、標準の split の central と、split でない標準のキーボードで、
   patch の無い ZMK `main` に対して broadcaster を compile する。そこで broadcaster を壊す変更が、
-  まずここで失敗するようにするため。release には決して付けず（release.yml の asset guard が名指しで止める）、
-  実機でも決して動かさない: 実機の broadcaster は、canon の ZMK の patch と 2 つの peripheral で build した、
-  canon の Imprint Dongle だけのままにする。
+  まずここで失敗するようにするため。release には決して付けず（release.yml の asset guard がこの 2 つを
+  名指ししている）、実機でも決して動かさない: 実機の broadcaster は、canon の ZMK の patch と 2 つの
+  peripheral で build した、canon の Imprint Dongle だけのままにする。
 - 3 つの repo が、この repo を commit SHA で pin している:
   - [canon](https://github.com/akira-toriyama/canon): 実機にあるただ 1 つのキーボード。両方の dongle と
     half のために pin している。`config/imprint_dongle.conf` には、`CONFIG_BEACON_STATUS_BROADCAST=y`、
@@ -191,8 +191,8 @@ build・flash・読み取りの仕方。使い方は [README.md](README.md) に�
   `config/default.conf` → `EXTRA_CONF_FILE` の fragment（build.sh: sprite、logging、reset、`--kconfig`）→
   `-DCONFIG_*`。shield の事実は shield の conf に、LVGL の pool は shield の `Kconfig.defconfig` に置く。
   receiver の link（buffer、MTU、interval）の既定は、module の `Kconfig` の
-  `if BEACON_SPRITE_RECEIVE` の下にある。canon だけの行（例: Cyboard の module が強制的に有効にする
-  `CONFIG_ZMK_RGB_UNDERGLOW=n`）は、canon に置いたままにする。
+  `if BEACON_SPRITE_RECEIVE` の下にある。canon だけの行（例: `CONFIG_ZMK_RGB_UNDERGLOW=n`。
+  Cyboard の module が、この option を強制的に有効にする）は、canon に置いたままにする。
 - ZMK は `main` を追い、tag は決して使わない: module は ZMK の Zephyr 4.1 と LVGL 9 を必要とし、canon の
   Cyboard の board も zmk@main を必要とする。`build.yml` の週 1 回の run が破損を知らせるのは、この
   repo が活動している間だけである: GitHub は、60 日間活動の無い公開 repo の
@@ -302,7 +302,7 @@ build・flash・読み取りの仕方。使い方は [README.md](README.md) に�
   最初の実際の run: canon t-hkc6（2026-11-08）。
 - template の repo `akira-toriyama/prospector-sprite-template` は、それを完全な SHA で呼ぶ。2026-12-24 からは
   d410c98。その pin での実際の run は、約 3 分半で緑になった（2026-12-24、canon t-fw96。image は
-  flash していない）。hub の fleet-sync は、この repo を除いている。**template の
+  flash していない）。hub の fleet-sync は、template の repo を除いている。**template の
   README がここの何かを名指ししていれば、両方を一緒に変える**: 「The least」（手順 2 と 4）、「The serial
   port」、「The sprite」の節、メッセージの `sprite_fetch:`、`did not take the value`、
   `static assertion failed`、別の payload version のときの画面（灰色の `HP` と `--/100`）、
@@ -378,7 +378,7 @@ README が述べていないことは次のとおり:
   `zmk: Advertising failed to start` は、選択中の profile でない host が接続するたびに 1 回出る。そのとき
   `restart_zmk_adv()` が、ZMK にもう一度
   advertise させる（[src/status_broadcaster.c](src/status_broadcaster.c) の header）。ZMK が
-  `connected()` の外で advertising を更新するようになれば、これは消してよい。simulation では、どの接続でも
+  `connected()` の外で advertising を更新するようになれば、この関数は消してよい。simulation では、どの接続でも
   1 回目の試みで足りた（2026-12-23）。
 - 画面: 60 s の後に `stale`（灰色）。5 分待たずに、画面が消えてまた点くのを見るには、`./scripts/build.sh
   prospector --kconfig CONFIG_BEACON_SCREEN_OFF_AFTER_S=20` で build する（1 秒の fade の後、
@@ -432,7 +432,7 @@ sprite、その転送、起動についての行:
   Dongle と、canon の Imprint Dongle と half を、
   UF2 bootloader に再起動させる（[src/bootloader_on_1200_baud.c](src/bootloader_on_1200_baud.c):
   `bootmode_set()` の後に warm reboot をする理由）。2400 は screen dump を始める。どちらも、class
-  driver が装置ごとに 1 つだけ持つ速度の callback を通り、それを持つのはこのファイルである。この
+  driver が装置ごとに 1 つだけ持つ速度の callback を通り、それを持つのはそのファイルである。この
   option は何にも依存せず、`SERIAL`、`USB_CDC_ACM`、`RETENTION_BOOT_MODE` を select する。だから、CDC ACM の
   port が無い build や、board の retention が無い build は、入口を黙って外す代わりに、Kconfig で止まる。
 - **両方の dongle を同時に bootloader に入れることも、canon の `flash-watch.sh` /
@@ -455,9 +455,9 @@ sprite、その転送、起動についての行:
   header が定義している。形式を変えるときは、そこの `DUMP_VERSION` を上げ、同じ commit で
   `tools/beacon_port.py` の `DUMP_VERSION`、`BYTE_ORDERS`、`ERRORS` を変える。もう 1 つの読み手である canon の
   `dongle.py shot` は、canon の pin bump と一緒に変える。
-- dump は、CDC ACM の port を独占する必要がある。このファイルは、serial の shell、mcumgr、console の入力、
-  Bluetooth monitor、minimal logging がそこに載っていないことを assert する。UART を使う
-  Zephyr の機能がほかにあれば、それにもここで assert を足す。
+- dump は、CDC ACM の port を独占する必要がある。`src/screen_dump.c` は、serial の shell、mcumgr、console の
+  入力、Bluetooth monitor、minimal logging がそこに載っていないことを assert する。UART を使う
+  Zephyr の機能がほかにあれば、それにもそこで assert を足す。
 - どちらの USB の queue のことかを書く。queue は 2 つある。`USB_WORK_Q`（thread usbworkq）は USB
   stack のもので、CDC ACM driver の送信と UART の callback を動かす。nRF USBD driver のもの（thread
   usbd_workq）は、速度の callback を動かす。
@@ -478,7 +478,7 @@ sprite、その転送、起動についての行:
   - t-xe2q までの layout は、t-ogura/prospector-zmk-module v2.2.3 の、magic `AB CD` と version byte
     `0x22` の下の 26 byte だった。この module は、そのうち電池、active な layer の番号と名前の最初の 4 byte、
     キーの押下の counter（その layout の `wpm_value` に入れる）、modifier を書き、layer のほかはすべて読んだ。
-    keystrokes、modifier、central 自身の電池は、新しい version なしに、それぞれ 1 byte を引き継いでいた。
+    keystrokes、modifier、central 自身の電池は、新しい version なしに、それぞれ別の 1 byte を転用していた。
   - あの magic は二度と使わない: t-ogura/prospector-zmk-module の scanner は、`FF FF AB CD` の下の 26 byte
     以上の manufacturer data を、何でも自分の layout として受け取る。version は表示するだけで、
     確かめない（その `src/status_scanner.c` と `src/scanner_core.c`、v2.2.3、2026-11-16 に読んだ。既定で無効の
@@ -490,7 +490,7 @@ sprite、その転送、起動についての行:
     電源のことは伝えない。central が知っているのは、自分の `zmk_usb_is_powered()` だけである。
   - advertisement の AD は manufacturer data だけである。t-xe2q までは、
     t-ogura/prospector-zmk-module が送っていたとおり、Flags `0x06`（general discoverable、BR/EDR
-    無し）が先頭にあった。接続できない broadcaster には、どれも要らない（Core Specification Supplement、Part
+    無し）が先頭にあった。接続できない broadcaster には、Flags は要らない（Core Specification Supplement、Part
     A、1.3）。
 - broadcaster、payload、それらの Kconfig を変える merge の前に、canon の `imprint_dongle` がそれに対して
   build できなければならない。check build は、標準の central と、split でない標準のキーボードで
@@ -527,10 +527,10 @@ sprite、その転送、起動についての行:
   NONE になり、canon の Imprint Dongle（2 つ）は前のままになる: その `.config` には
   `CONFIG_BEACON_OWN_BATTERY_NONE=y` があり、ZMK 自身の電池の event への subscription は
   build されない（canon の `--module` の build、2026-11-09）。ZMK は、どちらの電池の event も
-  `CONFIG_ZMK_BATTERY_REPORTING` があるときだけ定義する。broadcaster の `#if` はそのためにある: これが無いと、
-  broadcaster は link に失敗した（`undefined reference to zmk_event_zmk_peripheral_battery_state_changed`、
-  corne_left、891cf17、2026-11-09）。Reviung41 はこれが無くても build でき、subscription はキーと
-  modifier のものだけになる。
+  `CONFIG_ZMK_BATTERY_REPORTING` があるときだけ定義する。broadcaster の `#if` はそのためにある: `#if` が
+  無かったとき、この option の無い broadcaster は link に失敗した（`undefined reference to
+  zmk_event_zmk_peripheral_battery_state_changed`、corne_left、891cf17、2026-11-09）。`#if` があるので、
+  Reviung41 はこの option が無くても build でき、subscription はキーと modifier のものだけになる。
 
 ### Kconfig と shield
 
@@ -614,7 +614,7 @@ sprite、その転送、起動についての行:
   active に戻るのは、装置自身のキー、sensor、pointing の event のときだけである。だから、有効にすると、
   キーの無い装置は起動の 30 s 後に blank したまま戻らず、display の tick も止まって、すべての
   `lv_timer` が一緒に止まる。代わりに [src/screen_off.c](src/screen_off.c) が、
-  キーボードのキーの押下に応じて画面を消す。[src/prospector_screen.c](src/prospector_screen.c) は、この
+  キーボードのキーの押下を基準にして画面を消す。[src/prospector_screen.c](src/prospector_screen.c) は、この
   option が無効であることを assert する。
 - `CONFIG_ZMK_DISPLAY_WORK_QUEUE_DEDICATED=y`（shield の conf、`src/prospector_screen.c` と
   `src/screen_dump.c` が assert する）を保つ。画面が動いたことがあるのは、その queue の 16 KiB の
@@ -644,9 +644,9 @@ sprite、その転送、起動についての行:
   - 15 byte は 4 か所にある: `SPRITE_PACK_NAME_LEN`（src/sprite_pack.h）、
     `NAME_BYTES`（tools/sprite_pack.py）、`SpriteName.maxBytes`、`scripts/build.sh` の
     `--sprite-name` の確認。
-  - どの GIF がどの名前になるかは、`tools/name_dictionary.py` の規則が決める（canon t-rq9h、ユーザーのもの:
-    表示できるならカタカナ、できなければ英語名を、切らずに使う。GIF の番号で引き、先に `fold_english` で畳む。
-    これは、ユーザーの以前の ASCII の名前の表の 3 つの規則である、canon t-c03v）。sender と
+  - どの GIF がどの名前になるかは、`tools/name_dictionary.py` の規則が決める（canon t-rq9h）。ユーザーが
+    決めた規則で、表示できるならカタカナ、できなければ英語名を、切らずに使う。GIF の番号で引き、英語名は先に
+    `fold_english` で畳む（ユーザーの以前の ASCII の名前の表にあった 3 つの規則、canon t-c03v）。sender と
     `sprite_fetch.py` は、番号に fallback するだけである。
   - canon の `assets/sprite-name.py` は、そのファイルから `read_names`、`sprite_name`、`DictionaryError` を、
     `sprite_pack.py` から `NAME_BYTES` を import する: どれを改名しても、canon の sprite build が壊れる。
