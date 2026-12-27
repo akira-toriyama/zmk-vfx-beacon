@@ -974,8 +974,8 @@ your config's CI. There are three reasons to do it:
 - The device does not start with the pack that is in the room.
 
 During the erase, about eight seconds, the screen is dark and the device has no
-USB port (computed from the time of one page; the erase at boot is not tried on
-hardware).
+USB port. The port is back about eleven seconds after the flash, against two or
+three with the usual image (measured).
 
 There is no pairing and no encryption: anyone in range can connect, write the
 room and read the report (below). The report gives the name of the sprite
@@ -1030,23 +1030,28 @@ as above. The tool prints sizes and the name's alphabet only, which can still
 point to a GIF of a public collection: keep its output out of anything public.
 
 `tools/sprite_colours.py [--count N] <front.gif> [<back.gif>]` prints the
-colours a sprite shows most, one line of five (or N) `RRGGBB` words: in each
-GIF the pixels of each colour summed over the frames, each weighted by its
-delay, transparent pixels left out and dark ones too (value under a fifth:
-the outline, which the LEDs would light white) unless the sprite shows
-nothing else; the GIFs (the sprite's views, the front first) scaled to one
-total, the front then counted twice the back (the screen shows the back only
-while a modifier is held), and added;
-shades within a distance of a heavier colour merged into it, the heaviest
-lively one (saturation and value at least a quarter) first and the rest
-heaviest after it, cycling through them when the sprite shows fewer. The
-key LEDs of a keyboard running
+colours a sprite shows most, one line of five (or N) `RRGGBB` words. It picks
+them in four steps:
+
+1. In each GIF it sums the pixels of each colour over the frames, each frame
+   weighted by its delay. Transparent pixels are left out, and so are dark ones
+   (value under a fifth: the outline, which the LEDs would light white) unless
+   the sprite shows nothing else.
+2. It scales the GIFs (the sprite's views, the front first) to one total, counts
+   the front twice, because the screen shows the back only while a modifier is
+   held, and adds them.
+3. It merges each shade within a distance of a heavier colour into that colour.
+4. It puts the heaviest lively colour (saturation and value at least a quarter)
+   first and the rest after it, heaviest first. When the sprite shows fewer
+   colours than the line has words, the line cycles through them.
+
+The key LEDs of a keyboard running
 [zmk-vfx-lantern](https://github.com/akira-toriyama/zmk-vfx-lantern) take the line
 as their palette, slot 0 first: its `tools/lantern_port.py palette` writes it
-on the keyboard's port (zmk-vfx-lantern's README, The host); the docstring has
-the constants and why. The line can point to the GIF, because the same tool
-over the same public collection gives anyone the same line: keep it out of
-anything public, like the pack and the name.
+on the keyboard's port (zmk-vfx-lantern's README, The host). The docstring of
+`tools/sprite_colours.py` has the constants and why. The line can point to the
+GIF, because the same tool over the same public collection gives anyone the same
+line: keep it out of anything public, like the pack and the name.
 
 ### The sprite sender
 
@@ -1087,17 +1092,22 @@ continues at the next number in it, wrapping to the first.
 
 The sprite name comes from `names`, PokeAPI's
 `pokemon_species_names.csv`, with the GIF's number as the species' National
-Pokédex number: each run, `tools/name_dictionary.py <csv> --number <n>` prints
-the katakana name, composed (NFC), when it is 15 bytes of UTF-8 at most and
-every character is in the katakana font (`sprite_pack.py`'s
-`KATAKANA_RANGES`), else the English one when it is 15 bytes of printable
-ASCII, whole, else nothing; an English name is first folded where the
-collection's names need it and nowhere else (a gender sign at its end to a
-space and `F` or `M`, a typographic apostrophe to `'`), and `--lang en` gives
-the English name alone (the Actions route's default, below). With nothing, and
-without the key, the name is the GIF's number. The log says which alphabet
-(`name: katakana from the name dictionary` or `name: ASCII`), never the name,
-its length or whether an ASCII name is the number.
+Pokédex number. Each run, `tools/name_dictionary.py <csv> --number <n>` prints
+the first of these two that the screen can show whole, or nothing:
+
+1. The katakana name, composed (NFC), when it is 15 bytes of UTF-8 at most and
+   every character is in the katakana font (`sprite_pack.py`'s
+   `KATAKANA_RANGES`).
+2. The English name, when it is 15 bytes of printable ASCII at most. It is first
+   folded where the collection's names need it and nowhere else: a gender sign
+   at its end becomes a space and `F` or `M`, a typographic apostrophe becomes
+   `'`.
+
+`--lang en` tries the English name alone (the Actions route's default, below).
+When the tool prints nothing, or without the `names` key, the name is the GIF's
+number. The log says which alphabet (`name: katakana from the name dictionary`
+or `name: ASCII`), never the name, its length or whether an ASCII name is the
+number.
 
 The device that a run connects to is the one that `--device` names, else the
 `device` of `sender.json`, which `daily` alone reads, else the only one in range:
