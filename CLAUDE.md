@@ -259,7 +259,7 @@ build・flash・読み取りの仕方。使い方は [README.md](README.md) に�
     image を持たない。
   - `concurrency` は、動いている run 1 つと待っている run 1 つだけを残すので、ほかの 2 つの間の push は、
     一度も build されないことがある。
-  - **`BEACON_PAYLOAD_VERSION` を変えたら、draft を publish する**（ユーザーの手順）: それまで最新の
+  - **`BEACON_PAYLOAD_VERSION` を変えたら、draft を publish する**: それまで最新の
     release の image は、main から build したキーボードを聞けない。
 - main の ruleset が必須にしている check は、`build` の 3 つ、`sprite` の 1 つ、`history`（`history.yml`）、
   `lint / lint`、`picture-ban / picture-ban`、`repo-policy / repo-policy`、`review-gate / gate` である
